@@ -24,7 +24,7 @@ Baseline: `origin/main` at `4eae79b`. Related open PRs:
 | H2 | **Added: two Flex apps (`device-api` and `worker`), each on its own plan, plus one new shared subnet** (/26, delegated to `Microsoft.App/environments`, separate from the Container Apps subnet). Code deploys as zip packages to blob storage. There is no ACR. Q3 decided this; see section 1.4. |
 | H3 | Host storage: **H3-b**, one dedicated Standard_LRS account shared by both apps, with a `CanNotDelete` lock (Q1). |
 | 1 | The enrollment URL is a stable custom name, `enroll.tempo.tinyrobotcompany.io`, served the cheapest way with a trusted certificate (section 2.5). |
-| 3 | Python equivalence is proven by **extending the existing** Python tests with the shared vectors. No new Python file. Zero Python at the end. |
+| 3 | **No new Python anywhere** (revised 2026-11-29): not in `services/certificates`, tests, scratch or one-off checks. The contract vectors are derived from `protocol.py` and the cases in the existing Python tests, and the .NET tests assert every vector. The existing, unmodified Python suite may be run as before/after evidence. Zero Python at the end. |
 | 4 | No other new paid resources: no Application Insights and no extra storage accounts beyond the H3 choice. |
 | 5 | The live smoke test is run by Simon through the factory path, never by an agent. |
 | 6 | Deletes go in one dedicated PR that allows deleting only the named old resources. Simon approves it in the preview, and the allowance is then removed. |
@@ -729,18 +729,19 @@ and `Retry-After`.
   `content-type`, the clock, an optional contention script, the expected
   status, body and contract headers, and the resulting rows with EDM types.
 
-There are two runners over the same file:
+**Runner and evidence** (decision 3, no new Python):
 
-- **.NET:** `Api.Tests/ContractVectorTests` runs every case through the real
-  ASP.NET Core Functions pipeline and the real `TableDeviceStore` on Azurite.
-- **Python:** a new test function in the **existing**
-  `services/certificates/tests/test_adapters.py`, per decision 3, with no new
-  file. It feeds every case through `create_app(DeviceService(TableStore(TableFake…)))`
-  with `TestClient`.
-
-Both run in CI, so passing both proves byte-identical answers. The expected
-values are reviewed against the Python source and confirmed by the Python run.
-The Python runner is removed with the Python service (PR 11a).
+- `Api.Tests/ContractVectorTests` runs every case through the real ASP.NET
+  Core Functions pipeline and the real `TableDeviceStore` on Azurite.
+- Each expected value is derived from `protocol.py` and `service.py`. Every
+  case in the existing Python tests is transcribed into a vector.
+- Equivalence evidence: the .NET tests assert every vector. The existing,
+  unmodified Python suite is run before and after each PR to show that the
+  Python behaviour the vectors describe has not changed.
+- No Python code is written or changed, and no Python is run in scratch.
+- Every commit is first checked with
+  `git diff --name-only origin/main...HEAD | grep '\.py$'`. It must be empty,
+  except for deleting files.
 
 The live smoke test (decision 5) is run by Simon through the factory workflow.
 It registers a dedicated test identity, then sends signed `status` requests to
@@ -1021,9 +1022,9 @@ C6a works like this:
     untouched.
   - It prints counts.
 - **Format compatibility** is a test requirement: a Python-produced fixture
-  from #56 restores in .NET, and a .NET export parses with the Python rules.
-  The Python side is checked in the existing `test_adapters.py` if #56's
-  `test_backup.py` is not on `main`.
+  from #56 (its committed test fixture) restores in .NET. A .NET export
+  follows the same document format, checked by .NET tests against that
+  fixture's structure. No Python is added.
 - The 10 tests from #56 carry over, plus relay token-claim tests.
 
 ## 10. Cost (EUR, before and after)
@@ -1069,7 +1070,7 @@ PR carries its tests (Red, Green, Refactor) and a changeset where required.
 | --- | --- | --- | --- | --- |
 | 1 | `docs/certificate-backend-dotnet-design` | This document | about 70 KB | none |
 | 2 | `ci/backend-dotnet-skeleton` | `global.json`, solution, empty projects, architecture tests, `test-backend.sh`, Node coverage checker and its test, CI job, `test-all.sh` wiring, `infrastructure-changes.sh` | about 30 KB | 1 approved |
-| 3 | `feat/backend-domain-protocol` | Domain plus `vectors.json` decode and auth cases, plus the vector runner in the existing `test_adapters.py` | about 75 KB | 2 |
+| 3 | `feat/backend-domain-protocol` | Domain request decoding plus `decode-vectors.json` (PR 3b: identity, signature and CSR rules plus `identity-vectors.json`) | about 75 KB | 2 |
 | 4 | `feat/backend-application` | Handler, job processor, issuance budget, cycle, cache, cloud issuer, events | about 75 KB | 3 |
 | 5 | `feat/backend-tables-keyvault-dns` | `TableDeviceStore` and codec (Azurite), Key Vault, Spaceship | about 70 KB | 4 |
 | 6 | `feat/backend-acme` | Certes spike (3.1), then issuer, chain verifier, TXT probe | about 60 KB | 5 |
