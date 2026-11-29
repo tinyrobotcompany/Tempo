@@ -46,8 +46,9 @@ const FACTORY_CONFIG = {
   CONFIG_SECURE_FLASH_ENCRYPTION_KEY_SOURCE_EFUSES: 'y', CONFIG_SECURE_FLASH_ENCRYPTION_AES128: 'y',
   CONFIG_PARTITION_TABLE_OFFSET: '0x10000',
 };
-const FACTORY_FORBIDDEN = ['CONFIG_SECURE_DISABLE_ROM_DL_MODE', 'CONFIG_SECURE_BOOT_V2_ALLOW_EFUSE_RD_DIS',
-  'CONFIG_SECURE_FLASH_ENCRYPTION_KEY_SOURCE_KEY_MGR'];
+// Secure Download Mode would block espefuse and the USB re-flash this Development plan keeps.
+const FACTORY_FORBIDDEN = ['CONFIG_SECURE_DISABLE_ROM_DL_MODE', 'CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE',
+  'CONFIG_SECURE_BOOT_V2_ALLOW_EFUSE_RD_DIS', 'CONFIG_SECURE_FLASH_ENCRYPTION_KEY_SOURCE_KEY_MGR'];
 const SIGNED_SET = ['bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin', 'weather_station.bin'];
 const PUBLIC_KEY = 'secure_boot_public_key.pem';
 // Everything scripts/secure-build.mjs sign writes into the signed folder.
@@ -210,7 +211,7 @@ function checkBuild(args, profile) {
       path.join(signed, image)], `${image} is not signed by the given Secure Boot key.`);
   }
   const flash = flashArguments(signed, profile);
-  return { notes: [], secureDownload: config.CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE === 'y', flash };
+  return { notes: [], flash };
 }
 
 function espefuse(args, ...rest) {
@@ -232,7 +233,11 @@ function readSummary(args, name) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-function checkStartState(summary, profile) {
+// True when a Secure Boot digest slot holds exactly the expected 32-byte digest.
+const digestIn = (summary, block, digest) =>
+  raw(summary, block).toString(16).padStart(64, '0') === digest.toString('hex');
+
+function checkStartState(summary, profile, digests) {
   // Every eFuse this plan writes must be blank, or already exactly what we want.
   const major = Number(raw(summary, 'WAFER_VERSION_MAJOR'));
   if (major < profile.minRevision) {
@@ -250,9 +255,16 @@ function checkStartState(summary, profile) {
       throw new Refused(`${block} already holds ${purpose(summary, block)}; expected empty or ${want}.`);
     }
   }
+  // A slot that already has the right purpose but another key's digest would let a
+  // foreign key boot this unit: refuse before anything irreversible happens.
+  profile.digests.forEach(([block, want], n) => {
+    if (purpose(summary, block) === want && !digestIn(summary, block, digests[n])) {
+      throw new Refused(`${block} already holds a different ${want}; this unit needs failed-unit review.`);
+    }
+  });
 }
 
-function plan(args, profile, secureDownload, flash) {
+function plan(args, profile, flash, digests) {
   const [feBlock, fePurpose, feLength] = profile.flashKey;
   const [hmBlock, hmPurpose, hmLength] = profile.hmac;
   const has = (block, want) => s => purpose(s, block) === want;
@@ -271,7 +283,12 @@ function plan(args, profile, secureDownload, flash) {
     ...profile.digests.map(([block, want], n) =>
       step(`Burn the ${['release', 'backup'][n]} Secure Boot public-key digest into ${block} (${want})`,
         espefuse(args, 'burn-key', block, path.join(args.recordDir, `secure-boot-digest${n}.bin`), want),
-        `BURN ${block} ${want}`, true, { done: has(block, want) })),
+        `BURN ${block} ${want}`, true, {
+          done: s => purpose(s, block) === want && digestIn(s, block, digests[n]),
+          // Read back straight after the burn, before flash encryption is enabled.
+          after: s => (purpose(s, block) === want && digestIn(s, block, digests[n])
+            ? null : `${block} read back without the expected ${want}`),
+        })),
     step('Enable flash encryption in Development mode (SPI_BOOT_CRYPT_CNT = 1)',
       espefuse(args, 'burn-efuse', 'SPI_BOOT_CRYPT_CNT', '1'), 'BURN SPI_BOOT_CRYPT_CNT 1', true,
       { done: s => raw(s, 'SPI_BOOT_CRYPT_CNT') === 1n }),
@@ -291,11 +308,6 @@ function plan(args, profile, secureDownload, flash) {
       esptool(args, '--before', 'default-reset', '--after', 'no-reset', 'write-flash', ...flash),
       'FLASH SIGNED', false),
   ];
-  if (secureDownload) {
-    steps.push(step('Switch ROM download mode to Secure Download Mode (blocks espefuse from now on)',
-      espefuse(args, 'burn-efuse', 'ENABLE_SECURITY_DOWNLOAD', '1'), 'BURN ENABLE_SECURITY_DOWNLOAD', true,
-      { done: s => raw(s, 'ENABLE_SECURITY_DOWNLOAD') }));
-  }
   if (args.virtualEfuse) for (const s of steps) if (s.command[0] === 'esptool') s.device = false;
   return steps;
 }
@@ -313,7 +325,7 @@ function verify(summary, profile, digests) {
     if (summary[block].writeable) problems.push(`${block} is not write-protected`);
   }
   profile.digests.forEach(([block, want], n) => {
-    if (raw(summary, block).toString(16).padStart(64, '0') !== digests[n].toString('hex')) {
+    if (!digestIn(summary, block, digests[n])) {
       problems.push(`${block} does not hold the expected ${want} value`);
     }
   });
@@ -363,7 +375,7 @@ function runDevice(command, keyLength) {
 
 async function execute(args, steps, profile, digests) {
   let summary = readSummary(args, 'efuse-start.json');
-  checkStartState(summary, profile);
+  checkStartState(summary, profile, digests);
   for (const [i, step] of steps.entries()) {
     const number = i + 1;
     if (step.done && step.done(summary)) {
@@ -387,6 +399,8 @@ async function execute(args, steps, profile, digests) {
     const code = await runDevice(step.command, step.keyLength);
     if (code !== 0) throw new Refused(`Step ${number} failed (exit ${code}). Re-run this script; finished steps are skipped.`);
     if (step.command[0] === 'espefuse') summary = readSummary(args, `efuse-step${number}.json`);
+    const problem = step.after?.(summary);
+    if (problem) throw new Refused(`${problem}. Stopped before any further eFuse; follow the failed-unit section.`);
   }
   console.log('\nLockdown complete. Next: runbook step "First boot and reading the public key".');
 }
@@ -538,7 +552,7 @@ async function main(argv) {
       args.recordDir = path.join(ROOT, 'build-host', 'factory-plan');
     }
     fs.mkdirSync(args.recordDir, { recursive: true });
-    const { notes, secureDownload, flash } = checkBuild(args, profile);
+    const { notes, flash } = checkBuild(args, profile);
     const digests = keys.map((key, n) => {
       const file = path.join(args.recordDir, `secure-boot-digest${n}.bin`);
       fs.rmSync(file, { force: true });
@@ -550,7 +564,7 @@ async function main(argv) {
       throw new Refused('Secure Boot digests are malformed or identical.');
     }
     for (const note of notes) console.log('NOTE: ' + note);
-    const steps = plan(args, profile, secureDownload, flash);
+    const steps = plan(args, profile, flash, digests);
     if (!args.execute) {
       console.log(`DRY RUN for ${args.chip}. Nothing was sent to any device. Host checks passed.`);
       steps.forEach((s, i) => {

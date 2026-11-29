@@ -46,7 +46,9 @@ if (command === 'summary') {
     fs.appendFileSync(process.env.KEYS, data.toString('hex') + '\n');
     put('RD_DIS', raw('RD_DIS') | 1 << index);
   }
-  put(block, digest ? BigInt('0x' + data.toString('hex')) : 0, { readable: digest, writeable: false });
+  // MOCK_DIGEST_CORRUPT simulates a digest burn that reads back wrong.
+  const stored = digest && process.env.MOCK_DIGEST_CORRUPT === block ? 'ff'.repeat(32) : data.toString('hex');
+  put(block, digest ? BigInt('0x' + stored) : 0, { readable: digest, writeable: false });
   state['KEY_PURPOSE_' + index].value = purpose;
 } else if (command === 'burn-efuse') {
   for (let i = 0; i < rest.length; i += 2) {
@@ -157,9 +159,7 @@ out=$(node "$run" "${common[@]}" --record-dir "$tmp/plan")
 [[ $(device_calls) == 0 ]] || fail 'dry run touched a device tool'
 grep -q 'DRY RUN' <<<"$out" && [[ $(grep -c IRREVERSIBLE <<<"$out") == 9 ]] || fail 'dry run plan incomplete'
 grep -q 'burn-key BLOCK_KEY5 .<KEY-PIPE>. HMAC_UP' <<<"$out" || fail 'HMAC step missing from plan'
-if grep -q ENABLE_SECURITY_DOWNLOAD <<<"$out"; then fail 'secure download step without config'; fi
-write_build CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE=y
-node "$run" "${common[@]}" --record-dir "$tmp/plan" | grep -q ENABLE_SECURITY_DOWNLOAD || fail 'secure download step missing'
+if grep -q ENABLE_SECURITY_DOWNLOAD <<<"$out"; then fail 'plan must never switch to Secure Download Mode'; fi
 
 # 2. Host-side refusals happen before any device command, even with --execute.
 refuse() { # refuse NAME SETUP...
@@ -178,6 +178,7 @@ refuse rom-download-disabled "$base; write_build CONFIG_SECURE_DISABLE_ROM_DL_MO
 refuse allow-rd-dis "$base; write_build CONFIG_SECURE_BOOT_V2_ALLOW_EFUSE_RD_DIS=y"
 refuse key-manager "$base; write_build CONFIG_SECURE_FLASH_ENCRYPTION_KEY_SOURCE_EFUSES="
 refuse aes256 "$base; write_build CONFIG_SECURE_FLASH_ENCRYPTION_AES128="
+refuse secure-download-mode "$base; write_build CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE=y"
 refuse wrong-hmac-slot "$base; write_build CONFIG_TEMPO_IDENTITY_HMAC_KEY_ID=2"
 refuse wrong-target "$base; write_build 'CONFIG_IDF_TARGET=\"esp32s3\"'"
 refuse table-offset-config "$base; write_build CONFIG_PARTITION_TABLE_OFFSET=0x8000"
@@ -215,6 +216,42 @@ for preset in DIS_DOWNLOAD_MANUAL_ENCRYPT ENABLE_SECURITY_DOWNLOAD SECURE_BOOT_K
 done
 blank_state 1; : > "$CALLS"
 if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >/dev/null 2>&1; then fail 'accepted rev 1 chip'; fi
+
+# 4b. A digest slot that already holds a DIFFERENT digest is refused before any
+# irreversible step; one that holds exactly the expected digest is skipped.
+digest_hex() { shasum -a 256 "$1" | cut -c1-64; }
+preset_digest() { # preset_digest BLOCK PURPOSE HEX
+  node - "$EFUSE_STATE" "$@" <<'JS'
+const fs = require('node:fs');
+const [file, block, purpose, hex] = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+Object.assign(state[block], { raw_value: '0x' + hex, readable: true, writeable: false });
+state['KEY_PURPOSE_' + block.at(-1)].value = purpose;
+fs.writeFileSync(file, JSON.stringify(state));
+JS
+}
+for slot in 'BLOCK_KEY2 SECURE_BOOT_DIGEST0' 'BLOCK_KEY3 SECURE_BOOT_DIGEST1'; do
+  blank_state; preset_digest $slot "$(printf 'ab%.0s' $(seq 32))"; : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted a foreign digest in ${slot% *}"; fi
+  grep -q "${slot% *} already holds a different" "$tmp/out" || fail "foreign digest in ${slot% *} not reported: $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect' "$CALLS"; then fail "burned despite a foreign digest in ${slot% *}"; fi
+done
+blank_state; preset_digest BLOCK_KEY2 SECURE_BOOT_DIGEST0 "$(digest_hex "$tmp/sign-pub.pem")"; : > "$CALLS"
+matching=()
+for a in "${all_answers[@]}"; do [[ "$a" == 'BURN BLOCK_KEY2 SECURE_BOOT_DIGEST0' ]] || matching+=("$a"); done
+out=$(answers "${matching[@]}" | node "$run" "${common[@]}" "${device[@]}" 2>&1) || fail "matching digest re-run failed: $out"
+if grep -q 'burn-key BLOCK_KEY2' "$CALLS"; then fail 'burned BLOCK_KEY2 again although it already held the expected digest'; fi
+grep -q 'release Secure Boot public-key digest into BLOCK_KEY2 (SECURE_BOOT_DIGEST0): already done' <<<"$out" || fail 'matching digest not reported as done'
+grep -q 'eFuses match the plan' <<<"$out" || fail 'matching digest run did not verify'
+
+# 4c. A digest that reads back wrong straight after burning stops before flash
+# encryption is enabled.
+for block in BLOCK_KEY2 BLOCK_KEY3; do
+  blank_state; : > "$CALLS"
+  if answers "${all_answers[@]}" | MOCK_DIGEST_CORRUPT=$block node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "continued after a bad $block read-back"; fi
+  grep -q "$block read back" "$tmp/out" || fail "bad $block read-back not reported: $(cat "$tmp/out")"
+  if grep -q -E 'SPI_BOOT_CRYPT_CNT|SECURE_BOOT_EN|write-protect' "$CALLS"; then fail "kept burning after a bad $block read-back"; fi
+done
 
 # 5. Full confirmed run: Espressif order, keys via pipe only, verify before flash.
 blank_state; : > "$CALLS"; : > "$KEYS"
