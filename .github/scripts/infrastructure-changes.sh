@@ -16,7 +16,7 @@ fi
 selected=false
 while IFS= read -r -d '' path; do
   case "$path" in
-    infra/certificates/*|scripts/infrastructure/*|.github/workflows/infrastructure-*.yaml|.github/scripts/infrastructure-*|.github/workflows/ci.yaml|.github/scripts/firmware-changes.py)
+    infra/certificates/*|scripts/infrastructure/*|.github/workflows/infrastructure-*.yaml|.github/scripts/infrastructure-*|.github/workflows/ci.yaml|.github/scripts/firmware-changes.mjs)
       selected=true ;;
   esac
 done < "$paths"
