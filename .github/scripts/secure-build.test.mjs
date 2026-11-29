@@ -243,7 +243,7 @@ test('signing proof with real espsecure and disposable keys', async (t) => {
       path.join(ROOT, 'firmware/sdkconfig.production'), '--build-dir', build, '--output', output], { encoding: 'utf8', env });
     assert.equal(cli.status, 1);
     assert.match(cli.stderr, /outside the repository/);
-    assert.deepEqual(readdirSync(output).sort(), ['SHA256SUMS', 'bootloader.bin', 'flash_args', 'ota_data_initial.bin',
+    assert.deepEqual(readdirSync(output).sort(), ['SHA256SUMS', 'SHA256SUMS.sig', 'bootloader.bin', 'flash_args', 'ota_data_initial.bin',
       'partition-table.bin', sb.PUBLIC_KEY, sb.APP].sort());
     assert.equal(readFileSync(path.join(output, 'flash_args'), 'utf8'), '--flash-mode dio --flash-freq 80m --flash-size keep\n'
       + '0x2000 bootloader.bin\n0x10000 partition-table.bin\n0x17000 ota_data_initial.bin\n'
@@ -251,6 +251,21 @@ test('signing proof with real espsecure and disposable keys', async (t) => {
     assert.match(readFileSync(path.join(output, sb.PUBLIC_KEY), 'utf8'), /^-----BEGIN PUBLIC KEY-----/);
     sb.must(tool, 'verify-signature', '--version', '2', '--keyfile', path.join(output, sb.PUBLIC_KEY), image);
     assert.match(readFileSync(path.join(output, 'SHA256SUMS'), 'utf8'), new RegExp(sb.PUBLIC_KEY));
+    // SHA256SUMS is authenticated: RSA-PSS/SHA-256 by the Secure Boot key, checked with the published public key.
+    const sums = path.join(output, 'SHA256SUMS');
+    assert.doesNotMatch(readFileSync(sums, 'utf8'), /SHA256SUMS\.sig/);
+    const verifySums = (file) => spawnSync('openssl', ['dgst', '-sha256', '-sigopt', 'rsa_padding_mode:pss',
+      '-sigopt', 'rsa_pss_saltlen:32', '-verify', path.join(output, sb.PUBLIC_KEY), '-signature', `${sums}.sig`, file],
+    { encoding: 'utf8' }).status;
+    assert.equal(verifySums(sums), 0);
+    const modified = path.join(dir, 'SHA256SUMS.modified');
+    writeFileSync(modified, readFileSync(sums, 'utf8').replace(/^./, (c) => (c === '0' ? '1' : '0')));
+    assert.notEqual(verifySums(modified), 0);
+    // A signature that does not verify with the published public key stops the build.
+    const forging = path.join(dir, 'forging-openssl.sh');
+    writeFileSync(forging, '#!/bin/sh\ncase " $* " in *" -sign "*) for a; do [ "$prev" = -out ] && printf forged > "$a"; prev=$a; done; exit 0;; esac\nexec openssl "$@"\n', { mode: 0o755 });
+    assert.throws(() => sb.signBuild(build, key, path.join(dir, 'forged'), { ...options, openssl: forging }), /SHA256SUMS signature/);
+    assert.ok(!existsSync(path.join(dir, 'forged', 'SHA256SUMS.sig')));
     sb.signatureBlock(readFileSync(path.join(output, 'bootloader.bin')));
     for (const name of readdirSync(output)) assert.ok(!readFileSync(path.join(output, name)).includes('PRIVATE'), name);
     writeFileSync(path.join(build, sb.APP), appImage(0));

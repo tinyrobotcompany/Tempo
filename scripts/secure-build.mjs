@@ -195,7 +195,33 @@ export function flashArgs(build) {
   return `${lines[0]}\n${offsets.map(([name, offset]) => `${offset} ${name}\n`).join('')}`;
 }
 
-export function signBuild(build, key, output, { root = ROOT, tool, signAndProve: sign = signAndProve } = {}) {
+const PSS = ['-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:32'];
+
+// Detached RSA-PSS/SHA-256 signature over the exact SHA256SUMS bytes, verified with the
+// published public key; a modified copy must be rejected. Output is captured, never printed.
+export function signChecksums(sums, key, publicKey, openssl = 'openssl') {
+  const signature = `${sums}.sig`;
+  const ssl = (...args) => spawnSync(openssl, args, { encoding: 'utf8' });
+  const verify = (file) => ssl('dgst', '-sha256', ...PSS, '-verify', publicKey, '-signature', signature, file).status === 0;
+  const modified = mkdtempSync(path.join(path.dirname(sums), '.sums-'));
+  try {
+    if (ssl('dgst', '-sha256', ...PSS, '-sign', key, '-out', signature, sums).status !== 0) {
+      throw new Error('Could not sign SHA256SUMS with the Secure Boot key');
+    }
+    if (!verify(sums)) throw new Error('SHA256SUMS signature does not verify with the Secure Boot public key');
+    const copy = path.join(modified, 'SHA256SUMS');
+    writeFileSync(copy, Buffer.concat([readFileSync(sums), Buffer.from('\n')]));
+    if (verify(copy)) throw new Error('A modified SHA256SUMS was accepted; refusing to continue');
+  } catch (error) {
+    rmSync(signature, { force: true });
+    throw error;
+  } finally {
+    rmSync(modified, { recursive: true, force: true });
+  }
+  return signature;
+}
+
+export function signBuild(build, key, output, { root = ROOT, tool, signAndProve: sign = signAndProve, openssl } = {}) {
   const signingKey = outsideRepository(key, root);
   const version = checkConfig(path.join(build, 'sdkconfig'));
   if (secureVersion(readFileSync(path.join(build, APP))) !== version) {
@@ -203,7 +229,7 @@ export function signBuild(build, key, output, { root = ROOT, tool, signAndProve:
   }
   mkdirSync(output, { recursive: true });
   const names = ['bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin', APP, PUBLIC_KEY, 'flash_args'];
-  for (const name of [...names, 'SHA256SUMS']) { // A failed run must not leave an earlier signed set behind.
+  for (const name of [...names, 'SHA256SUMS', 'SHA256SUMS.sig']) { // A failed run must not leave an earlier signed set behind.
     try { unlinkSync(path.join(output, name)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   const espsecureTool = tool ?? espsecure();
@@ -216,6 +242,7 @@ export function signBuild(build, key, output, { root = ROOT, tool, signAndProve:
   writeFileSync(path.join(output, 'flash_args'), flashArgs(build));
   writeFileSync(path.join(output, 'SHA256SUMS'), names
     .map((name) => `${sha256(readFileSync(path.join(output, name))).toString('hex')}  ${name}\n`).join(''));
+  signChecksums(path.join(output, 'SHA256SUMS'), signingKey, path.join(output, PUBLIC_KEY), openssl);
   return path.join(output, APP);
 }
 

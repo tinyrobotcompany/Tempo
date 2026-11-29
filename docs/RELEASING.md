@@ -78,7 +78,14 @@ The key is read in place from the path you pass. The command refuses a key store
 - `bootloader.bin` (0x2000), `partition-table.bin` (0x10000), `ota_data_initial.bin` (0x17000), `weather_station.bin` (0x20000): bootloader and app are Secure Boot signed
 - `flash_args`: esptool arguments with those offsets, for `esptool --chip esp32p4 write-flash --encrypt @flash_args` run from that folder (all four are encrypted partitions)
 - `secure_boot_public_key.pem`: the public key extracted from the signing key, for the factory Secure Boot digest (`espsecure digest-sbv2-public-key`)
-- `SHA256SUMS` for all of the above
+- `SHA256SUMS` for all of the above, and `SHA256SUMS.sig`: a detached RSA-PSS/SHA-256 signature over the exact `SHA256SUMS` bytes, made with the Secure Boot signing key (`SHA256SUMS.sig` is not listed inside `SHA256SUMS`). The build verifies it with `secure_boot_public_key.pem` and checks that a modified `SHA256SUMS` is rejected before it finishes.
+
+Before flashing, verify the set from that folder. Check `secure_boot_public_key.pem` against the expected Secure Boot key digest first (`espsecure digest-sbv2-public-key`), because a key in the same folder alone proves nothing:
+
+```sh
+openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify secure_boot_public_key.pem -signature SHA256SUMS.sig SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+```
 
 `--build-dir` and `--output` change those folders. Flashing and eFuse steps belong to the factory runbook. `node scripts/secure-build.mjs check-config <sdkconfig>` checks any generated sdkconfig on its own.
 
