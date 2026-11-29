@@ -193,13 +193,16 @@ function checkBuild(args, profile) {
   const signed = args.signedDir;
   const sums = path.join(signed, 'SHA256SUMS');
   if (!fs.existsSync(sums)) throw new Refused(`${sums} is missing; run scripts/secure-build.mjs build first.`);
-  // SHA256SUMS is trusted only with a valid detached RSA-PSS SHA-256 signature by the
-  // release key; otherwise anyone who can write the folder could swap any file.
+  // SHA256SUMS is trusted only with #57's detached signature: RSA-PSS, SHA-256, salt 32,
+  // over its exact bytes, checked with the operator's key (never the folder's own copy).
+  // Otherwise anyone who can write the folder could swap any file and its hash.
   const signature = path.join(signed, 'SHA256SUMS.sig');
   if (!fs.existsSync(signature)) throw new Refused(`${signature} is missing; the signed set is not authenticated.`);
   const verified = spawnSync('openssl', ['dgst', '-sha256', '-sigopt', 'rsa_padding_mode:pss',
-    '-sigopt', 'rsa_pss_saltlen:auto', '-verify', args.signingPublicKey, '-signature', signature, sums]);
-  if (verified.status !== 0) throw new Refused('SHA256SUMS.sig is not a valid signature by --signing-public-key.');
+    '-sigopt', 'rsa_pss_saltlen:32', '-verify', args.signingPublicKey, '-signature', signature, sums], { encoding: 'utf8' });
+  if (verified.status !== 0 || verified.stdout.trim() !== 'Verified OK') {
+    throw new Refused('SHA256SUMS.sig is not a valid signature by --signing-public-key.');
+  }
   const listed = Object.fromEntries(fs.readFileSync(sums, 'utf8').split('\n').filter(Boolean)
     .map(line => line.split('  ')).map(([hash, name]) => [name, hash]));
   if (Object.keys(listed).sort().join() !== [...SIGNED_FILES].sort().join()) {

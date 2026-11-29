@@ -121,7 +121,7 @@ const config = { CONFIG_IDF_TARGET: '"esp32p4"', CONFIG_SECURE_FLASH_ENCRYPTION_
 // Layout ab-8mb-secure-v1: a 0xD000-byte signed bootloader fits below the table at 0x10000.
 const images = { 'bootloader.bin': [0x2000, 0xD000], 'partition-table.bin': [0x10000, 0xC00],
   'ota_data_initial.bin': [0x17000, 0x2000], 'weather_station.bin': [0x20000, 0x10000] };
-let tamper = false, extra = false, key = publicKey, omit = '', sigKey = signingKey, noSig = false, rewrite = '';
+let tamper = false, extra = false, key = publicKey, omit = '', sigKey = signingKey, noSig = false, rewrite = '', salt = '32';
 for (const change of changes) {
   const [name, value] = change.split('=');
   if (name === 'BOOTLOADER_SIZE') images['bootloader.bin'][1] = parseInt(value, 16);
@@ -132,6 +132,7 @@ for (const change of changes) {
   else if (name === 'OMIT_SUM') omit = value;
   else if (name === 'SIG_KEY') sigKey = value;
   else if (name === 'NO_SIG') noSig = true;
+  else if (name === 'SIG_SALT') salt = value;
   else if (name === 'REWRITE') rewrite = value;
   else if (value === '') delete config[name];
   else config[name] = value;
@@ -150,7 +151,7 @@ writeSums();
 // Detached RSA-PSS SHA-256 signature over SHA256SUMS by the release key (#57).
 fs.rmSync(signed + '/SHA256SUMS.sig', { force: true });
 if (!noSig) {
-  execFileSync('openssl', ['dgst', '-sha256', '-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:32',
+  execFileSync('openssl', ['dgst', '-sha256', '-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:' + salt,
     '-sign', sigKey, '-out', signed + '/SHA256SUMS.sig', signed + '/SHA256SUMS']);
 }
 // An attacker who can rewrite a file and SHA256SUMS, but cannot re-sign it.
@@ -209,6 +210,7 @@ refuse unsigned-extra-image "$base; write_build EXTRA=1"
 refuse unhashed-flash-args "$base; write_build OMIT_SUM=flash_args"
 refuse no-signed-set "$base; rm $sg/SHA256SUMS"
 refuse unsigned-sums "$base; write_build NO_SIG=1"
+refuse sums-wrong-pss-salt "$base; write_build SIG_SALT=20"
 refuse sums-signed-by-other-key "$base; write_build SIG_KEY=$tmp/backup.pem"
 refuse rewritten-partition-table "$base; write_build REWRITE=partition-table.bin"
 refuse rewritten-flash-args "$base; write_build REWRITE=flash_args"
