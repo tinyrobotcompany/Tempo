@@ -14,10 +14,16 @@ results="$root/build-host/backend-test"
 rm -rf "$results"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 dotnet restore "$solution" --locked-mode
-dotnet test --solution "$solution" -c Release --no-restore --results-directory "$results" \
-  --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml --report-trx
+dotnet build "$solution" -c Release --no-restore
+# One results directory per test project: a shared coverage file name would let
+# concurrently running projects overwrite each other's coverage.
 projects=()
-for project in backend/tests/*/*.Tests.csproj; do projects+=("$(basename "$project" .csproj)"); done
+for project in backend/tests/*/*.Tests.csproj; do
+  name="$(basename "$project" .csproj)"
+  projects+=("$name")
+  dotnet test --project "$project" -c Release --no-build --results-directory "$results/$name" \
+    --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml --report-trx
+done
 [[ ${#projects[@]} -gt 0 ]] || { echo 'No backend test projects found.' >&2; exit 1; }
 node .github/scripts/check-backend-coverage.mjs "$results" backend/coverage-thresholds.json "${projects[@]}"
 audit="$results/vulnerable.txt"
