@@ -89,6 +89,20 @@ test('a symlinked downloaded asset is rejected', (t) => {
   assert.throws(() => ota.verifyAssets(expected, actual), /differs/);
 });
 
+test('assets are read once through a no-follow descriptor: symlinks and non-regular files are refused', (t) => {
+  const root = scratch(t);
+  const file = path.join(root, 'asset');
+  writeFileSync(file, 'payload');
+  assert.deepEqual(ota.readRegularFile(file), Buffer.from('payload'));
+  const link = path.join(root, 'link');
+  spawnSync('ln', ['-s', file, link]);
+  assert.throws(() => ota.readRegularFile(link), /not a regular file/);
+  const folder = path.join(root, 'folder');
+  mkdirSync(folder);
+  assert.throws(() => ota.readRegularFile(folder), /not a regular file/);
+  assert.throws(() => ota.readRegularFile(path.join(root, 'missing')), /not a regular file/);
+});
+
 test('publication requires the remote tag at the exact commit', (t) => {
   const commands = 'tag="v$VERSION"\n' + between(WORKFLOW, '          tag="v$VERSION"', '          if draft=');
   assert.ok(WORKFLOW.includes('--verify-tag --draft'));

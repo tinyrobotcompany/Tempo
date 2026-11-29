@@ -2,7 +2,7 @@
 // Plan and package immutable OTA releases from reviewed commits; never read .env.
 // Node.js port of the former scripts/ota-release.py with identical behaviour.
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -142,15 +142,36 @@ export function packageRelease(destination, image, version, key, publicKey, { ro
     .map((name) => `${sha256(readFileSync(path.join(destination, name)))}  ${name}\n`).join(''));
 }
 
+// Open once without following symlinks, check the descriptor is a regular file, and read
+// from that same descriptor, so the checked file is the file that is hashed.
+export function readRegularFile(file) {
+  let fd;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    throw new Error(`${file} is not a regular file`);
+  }
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`${file} is not a regular file`);
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function verifyAssets(expected, downloaded) {
   const names = readdirSync(downloaded);
   if (names.length !== ASSETS.length || !ASSETS.every((name) => names.includes(name))) {
     throw new Error('Draft asset set does not match release');
   }
   for (const name of ASSETS) {
-    const actual = path.join(downloaded, name);
-    const stat = lstatSync(actual);
-    if (stat.isSymbolicLink() || !stat.isFile() || sha256(readFileSync(actual)) !== sha256(readFileSync(path.join(expected, name)))) {
+    let actual;
+    try {
+      actual = readRegularFile(path.join(downloaded, name));
+    } catch {
+      throw new Error('Draft asset differs from validated local artifact: ' + name);
+    }
+    if (sha256(actual) !== sha256(readFileSync(path.join(expected, name)))) {
       throw new Error('Draft asset differs from validated local artifact: ' + name);
     }
   }
