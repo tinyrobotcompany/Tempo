@@ -16,6 +16,10 @@
 
 /.worktrees/
 
+# .NET backend build output
+/backend/**/bin/
+/backend/**/obj/
+
 # Mechanical CAD: generated exports and the local uv environment
 /mechanical/cad/.venv/
 /mechanical/exports/**

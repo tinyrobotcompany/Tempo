@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Tempo.Certificates.Domain\Tempo.Certificates.Domain.csproj" />
+    <ProjectReference Include="..\Tempo.Certificates.Application\Tempo.Certificates.Application.csproj" />
+  </ItemGroup>
+</Project>
