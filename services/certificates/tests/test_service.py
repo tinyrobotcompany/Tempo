@@ -347,3 +347,56 @@ def test_shared_decode_vectors_match_dotnet_backend():
         if "accepted" in expect:
             expect = {"accepted": dict(expect["accepted"], issued_at=_vector_text(expect["accepted"]["issued_at"]))}
         assert outcome == expect, case["name"]
+
+
+def _identity_vectors():
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parents[3] / "backend/tests/contract/v1/identity-vectors.json"
+    return json.loads(path.read_text())
+
+
+def _vector_input(case, table, field):
+    """Apply the shared vector text transforms (replace, crlf, prefix, suffix, pad_to)."""
+    if "json" in case:
+        return case["json"]
+    text = case["text"] if "text" in case else table[case[field]]
+    if "replace" in case:
+        text = text.replace(*case["replace"])
+    if case.get("crlf"):
+        text = text.replace("\n", "\r\n")
+    text = case.get("prefix", "") + text + case.get("suffix", "")
+    if "pad_to" in case:
+        text += "\n" * (case["pad_to"] - len(text))
+    return text
+
+
+def _vector_outcome(call):
+    try:
+        return {"value": call()}
+    except Rejected as error:
+        return {"rejected": error.code, "status": error.status}
+    except Exception:
+        return {"exception": True}
+
+
+def test_shared_identity_vectors_match_dotnet_backend():
+    # The .NET backend runs the same file (IdentityContractVectorTests).
+    from tempo_certificates.protocol import authenticate, validate_address
+    vectors = _identity_vectors()
+    for case in vectors["address"]:
+        assert _vector_outcome(lambda: validate_address(case["value"])) == case["expect"], case["name"]
+    for case in vectors["hostname"]:
+        assert _vector_outcome(lambda: hostname(case["id"], case["suffix"])) == case["expect"], case["name"]
+    for case in vectors["device_id"]:
+        pem = _vector_input(case, vectors["keys"], "key")
+        assert _vector_outcome(lambda: device_id(pem)) == case["expect"], case["name"]
+    for case in vectors["signature"]:
+        pem = vectors["keys"][case["key"]]
+        signature = case["signature_text"] if "signature_text" in case else vectors["signatures"][case["signature"]]
+        body = (vectors["body"] + case.get("body_suffix", "")).encode()
+        result = _vector_outcome(lambda: authenticate({"issued_at": int(case["issued_at"])}, body, signature, pem, case["now"]))
+        assert result == case["expect"], case["name"]
+    for case in vectors["csr"]:
+        value = _vector_input(case, vectors["csrs"], "csr")
+        result = _vector_outcome(lambda: validate_csr(value, case["hostname"]) and None)
+        assert result == case["expect"], case["name"]

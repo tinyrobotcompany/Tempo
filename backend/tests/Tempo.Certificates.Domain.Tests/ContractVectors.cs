@@ -11,6 +11,9 @@ internal static class ContractVectors
         JsonDocument.Parse(File.ReadAllText(Path.Combine(ArchitectureRules.BackendRoot(), "tests", "contract", "v1", file)))
             .RootElement.GetProperty(section);
 
+    public static JsonElement Root(string file) =>
+        JsonDocument.Parse(File.ReadAllText(Path.Combine(ArchitectureRules.BackendRoot(), "tests", "contract", "v1", file))).RootElement;
+
     public static TheoryData<string> Names(string file, string section)
     {
         var names = new TheoryData<string>();

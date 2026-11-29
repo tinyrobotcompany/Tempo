@@ -10,6 +10,7 @@ public sealed class PythonTextDecoderTests
     [InlineData(new byte[] { 0xe2, 0x82, 0xac }, "20AC")]
     [InlineData(new byte[] { 0xf0, 0x9d, 0x84, 0x9e }, "D834 DD1E")]
     [InlineData(new byte[] { 0xf4, 0x8f, 0xbf, 0xbf }, "DBFF DFFF")]
+    [InlineData(new byte[] { 0xf1, 0x80, 0x80, 0x80 }, "D8C0 DC00")]
     [InlineData(new byte[] { 0xed, 0xa0, 0x80 }, "D800")]
     [InlineData(new byte[] { 0xed, 0xbf, 0xbf }, "DFFF")]
     [InlineData(new byte[] { 0xef, 0xbb, 0xbf, 0x41 }, "0041")]
