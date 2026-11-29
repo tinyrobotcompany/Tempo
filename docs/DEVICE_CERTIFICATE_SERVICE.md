@@ -127,16 +127,27 @@ burn eFuses during an ordinary update.
   Extra `key=value` fields may follow. No private material, request bodies,
   hostnames, addresses or provider error text may appear.
 
-  | Event | Emitted when | Alert fires when | Severity |
+  | Event | Emitted when |
+  | --- | --- |
+  | `worker_cycle_failed` | a background worker cycle fails as a whole |
+  | `device_job_failed` | one certificate/DNS job attempt fails (retryable) |
+  | `device_job_invalid` | a persisted job is invalid and stopped |
+  | `nonce_cleanup_failed` | an expired-nonce sweep fails |
+  | `nonce_cleanup_budget_reached` | a sweep hits its deletion cap |
+  | `certificate_expiring_soon` | hourly: at least one enabled device's certificate expires within 14 days (log only a count) |
+  | `certificate_expiry_check_failed` | the hourly expiry check itself fails |
+  | `ca_rate_limited` | the CA returns ACME `urn:ietf:params:acme:error:rateLimited` |
+
+  **Alert rules.** There are four, grouped by what the owner must do. Each is
+  evaluated every 15 minutes and fires when any of its events reaches its own
+  minimum count within the window.
+
+  | Rule | Fires when | Severity | Owner action |
   | --- | --- | --- | --- |
-  | `worker_cycle_failed` | a background worker cycle fails as a whole | any, in 30 minutes | 1 |
-  | `device_job_failed` | one certificate/DNS job attempt fails (retryable) | 3 or more in 1 hour | 2 |
-  | `device_job_invalid` | a persisted job is invalid and stopped | any, in 30 minutes | 2 |
-  | `nonce_cleanup_failed` | an expired-nonce sweep fails | any, in 30 minutes | 2 |
-  | `nonce_cleanup_budget_reached` | a sweep hits its deletion cap | any, in 30 minutes | 3 |
-  | `certificate_expiring_soon` | hourly: at least one enabled device's certificate expires within 14 days (log only a count) | any, in 2 hours | 1 |
-  | `certificate_expiry_check_failed` | the hourly expiry check itself fails | any, in 2 hours | 1 |
-  | `ca_rate_limited` | the CA returns ACME `urn:ietf:params:acme:error:rateLimited` | any, in 30 minutes | 1 |
+  | `worker-failing` | `worker_cycle_failed` 1 or more in 30 minutes | 1 | Restore worker access to storage, Key Vault or DNS credentials |
+  | `certificates-at-risk` | `certificate_expiring_soon`, `certificate_expiry_check_failed` or `ca_rate_limited`, 1 or more in 2 hours | 1 | Find why renewal is stuck, or stop the requests that hit CA limits |
+  | `device-requests-failing` | `device_job_invalid` 1 or more, or `device_job_failed` 3 or more, in 1 hour | 2 | Investigate failing or invalid device jobs |
+  | `housekeeping` | `nonce_cleanup_failed` or `nonce_cleanup_budget_reached`, 1 or more in 30 minutes | 2 | Clear the nonce backlog or restore cleanup |
 
   The current Python service emits the first five. `certificate_expiring_soon`,
   `certificate_expiry_check_failed` and `ca_rate_limited` are for the

@@ -23,31 +23,31 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   }
 }
 // Alerts match service log events by NAME, whatever emits them: Container Apps
-// console output or Application Insights traces (e.g. Azure Functions). isfuzzy
-// tolerates a table that does not exist yet. These rules are scoped to the Log
-// Analytics WORKSPACE, where workspace-based Application Insights stores traces
-// in `AppTraces` (column `Message`); `traces` is only the name inside a classic
-// Application Insights resource query and does not exist in a workspace.
-// https://learn.microsoft.com/azure/azure-monitor/reference/tables/apptraces Contract: the log message contains
-// the exact snake_case event name (see docs/DEVICE_CERTIFICATE_SERVICE.md).
-// Every rule is stateful: one email when it fires, one when it resolves.
-// The empty datatable leg keeps the query valid in a fresh workspace with neither table.
+// console output or Application Insights traces (e.g. Azure Functions). Contract:
+// the log message contains the exact snake_case event name (see
+// docs/DEVICE_CERTIFICATE_SERVICE.md). The rules are scoped to the Log Analytics
+// WORKSPACE, where workspace-based Application Insights stores traces in
+// `AppTraces` (column `Message`); `traces` exists only in a classic Application
+// Insights resource query. isfuzzy tolerates a missing table, and the empty
+// datatable leg keeps the query valid in a fresh workspace with neither table.
+// https://learn.microsoft.com/azure/azure-monitor/reference/tables/apptraces
 var logs = 'union isfuzzy=true (datatable(TimeGenerated:datetime, Message:string)[]), (ContainerAppConsoleLogs_CL | project TimeGenerated, Message = Log_s), (AppTraces | project TimeGenerated, Message)'
+// Four rules, grouped by what the owner must do. Each event has its own minimum
+// count within the rule's window; the rule fires when ANY event reaches its
+// minimum. Every rule is stateful: one email when it fires, one when it resolves.
 var alerts = [
-  { name: 'worker-cycle-failed', severity: 1, events: ['worker_cycle_failed'], minimum: 1, window: 'PT30M', every: 'PT15M'
-    text: 'A background worker cycle failed (store, Key Vault or DNS credentials unavailable).' }
-  { name: 'device-job-failed', severity: 2, events: ['device_job_failed'], minimum: 3, window: 'PT1H', every: 'PT15M'
-    text: 'Three or more certificate/DNS job attempts failed within one hour.' }
-  { name: 'device-job-invalid', severity: 2, events: ['device_job_invalid'], minimum: 1, window: 'PT30M', every: 'PT15M'
-    text: 'A persisted job was invalid and stopped before provider work.' }
-  { name: 'nonce-cleanup-failed', severity: 2, events: ['nonce_cleanup_failed'], minimum: 1, window: 'PT30M', every: 'PT15M'
-    text: 'Expired replay nonces could not be deleted; API admission is being denied.' }
-  { name: 'nonce-cleanup-budget', severity: 3, events: ['nonce_cleanup_budget_reached'], minimum: 1, window: 'PT30M', every: 'PT15M'
-    text: 'A nonce sweep hit its deletion cap; a backlog of expired nonces is building.' }
-  { name: 'certificate-expiring', severity: 1, events: ['certificate_expiring_soon', 'certificate_expiry_check_failed'], minimum: 1, window: 'PT2H', every: 'PT1H'
-    text: 'An enabled device certificate expires within 14 days (renewal is stuck), or the hourly expiry check failed.' }
-  { name: 'ca-rate-limited', severity: 1, events: ['ca_rate_limited'], minimum: 1, window: 'PT30M', every: 'PT15M'
-    text: 'The certificate authority returned an ACME rateLimited error.' }
+  { name: 'worker-failing', severity: 1, window: 'PT30M', every: 'PT15M'
+    events: [{ name: 'worker_cycle_failed', minimum: 1 }]
+    text: 'Background worker is failing (store, Key Vault or DNS credentials unavailable). Events: worker_cycle_failed (1 or more in 30 minutes).' }
+  { name: 'certificates-at-risk', severity: 1, window: 'PT2H', every: 'PT15M'
+    events: [{ name: 'certificate_expiring_soon', minimum: 1 }, { name: 'certificate_expiry_check_failed', minimum: 1 }, { name: 'ca_rate_limited', minimum: 1 }]
+    text: 'Device certificates are at risk: renewal stuck, expiry unknown or the CA is rate limiting. Events: certificate_expiring_soon, certificate_expiry_check_failed, ca_rate_limited (any, 1 or more in 2 hours).' }
+  { name: 'device-requests-failing', severity: 2, window: 'PT1H', every: 'PT15M'
+    events: [{ name: 'device_job_invalid', minimum: 1 }, { name: 'device_job_failed', minimum: 3 }]
+    text: 'Device certificate/DNS requests are failing. Events: device_job_invalid (1 or more) or device_job_failed (3 or more), in 1 hour.' }
+  { name: 'housekeeping', severity: 2, window: 'PT30M', every: 'PT15M'
+    events: [{ name: 'nonce_cleanup_failed', minimum: 1 }, { name: 'nonce_cleanup_budget_reached', minimum: 1 }]
+    text: 'Replay-nonce housekeeping is failing or backlogged; API admission may be denied. Events: nonce_cleanup_failed, nonce_cleanup_budget_reached (any, 1 or more in 30 minutes).' }
 ]
 resource rules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for alert in alerts: {
   name: '${prefix}-${alert.name}'
@@ -62,10 +62,11 @@ resource rules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for alert 
     windowSize: alert.window
     autoMitigate: true
     criteria: { allOf: [{
-      query: '${logs} | where ${join(map(alert.events, event => 'Message contains_cs \'${event}\''), ' or ')}'
+      // One row only when some event reached its own minimum; Count of rows >= 1 fires.
+      query: '${logs} | where ${join(map(alert.events, e => 'Message contains_cs \'${e.name}\''), ' or ')} | summarize ${join(map(alert.events, e => '${e.name} = countif(Message contains_cs \'${e.name}\')'), ', ')} | where ${join(map(alert.events, e => '${e.name} >= ${e.minimum}'), ' or ')}'
       timeAggregation: 'Count'
       operator: 'GreaterThanOrEqual'
-      threshold: alert.minimum
+      threshold: 1
       failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
     }] }
     actions: { actionGroups: [actionGroup.id] }
