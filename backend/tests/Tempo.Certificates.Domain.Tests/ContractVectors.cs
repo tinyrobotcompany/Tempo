@@ -4,7 +4,7 @@ using Tempo.Certificates.Architecture;
 
 namespace Tempo.Certificates.Domain.Tests;
 
-/// <summary>Loads the shared wire-contract vectors that the Python service tests also run.</summary>
+/// <summary>Loads the wire-contract vectors derived from the Python service (protocol.py and its tests).</summary>
 internal static class ContractVectors
 {
     public static JsonElement Load(string file, string section) =>

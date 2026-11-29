@@ -4,9 +4,8 @@ using Tempo.Certificates.Domain.Json;
 namespace Tempo.Certificates.Domain.Tests;
 
 /// <summary>
-/// Request decoding must give the same answer as protocol.decode in the Python
-/// service for every shared vector (services/certificates/tests/test_service.py
-/// runs the same file).
+/// Request decoding must give the answer protocol.decode in the Python service
+/// gives, for every vector derived from it and from its existing tests.
 /// </summary>
 public sealed class DecodeContractVectorTests
 {

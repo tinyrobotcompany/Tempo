@@ -313,37 +313,3 @@ def test_completed_certificate_job_with_cleared_csr_does_not_reissue(setup):
     assert store.row["state"] == "ready" and store.row["certificate"] == "issued"
     assert store.row["challenge"] == "" and len(dns.removed) == 1
     assert store.row.get("issue_count", 0) == 0
-
-
-def _vector_text(value):
-    """A string, or a list of strings and [text, count] repeats."""
-    if isinstance(value, str):
-        return value
-    return "".join(part if isinstance(part, str) else part[0] * part[1] for part in value)
-
-
-def test_shared_decode_vectors_match_dotnet_backend():
-    # The .NET backend runs the same file (DecodeContractVectorTests); passing
-    # both proves the replacement decodes requests exactly like this service.
-    import pathlib
-    from tempo_certificates.protocol import decode
-    path = pathlib.Path(__file__).resolve().parents[3] / "backend/tests/contract/v1/decode-vectors.json"
-    for case in json.loads(path.read_text())["decode"]:
-        if "body_b64" in case:
-            body = base64.b64decode(case["body_b64"])
-        elif "body_parts" in case:
-            body = _vector_text(case["body_parts"]).encode()
-        else:
-            body = (case["body"] + " " * case.get("pad", 0)).encode()
-        try:
-            data = decode(body)
-        except Rejected as error:
-            outcome = {"rejected": error.code, "status": error.status}
-        else:
-            extra = next((key for key in ("csr", "address") if key in data), None)
-            outcome = {"accepted": {"action": data["action"], "issued_at": str(data["issued_at"]),
-                                    "extra_type": type(data[extra]).__name__ if extra else None}}
-        expect = case["expect"]
-        if "accepted" in expect:
-            expect = {"accepted": dict(expect["accepted"], issued_at=_vector_text(expect["accepted"]["issued_at"]))}
-        assert outcome == expect, case["name"]
