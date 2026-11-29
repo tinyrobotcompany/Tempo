@@ -1,4 +1,4 @@
-/* Generated from installed IANA TZif footers; see scripts/generate_timezones.py. */
+/* Generated from installed IANA TZif footers; see scripts/generate-timezones.mjs. */
 #include "station_core.h"
 #include <string.h>
 const char *station_timezone_rule(const char *name) {
