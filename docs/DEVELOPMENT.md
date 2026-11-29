@@ -191,7 +191,7 @@ After flashing 0.2.2 the user reported no display output. Source tracing found a
 
 0.2.3 removes the forced main-task refresh and the explicit zero-brightness step. Main builds the UI under the lock, releases it to the adapter task, restores configured brightness unconditionally, logs `UI released to renderer; backlight restored to ...%`, and enters the unchanged health/rollback loop. The adapter now both waits for and receives VSYNC notifications in its own task. No changes to managed components, SDK, partitions or stored preferences are required.
 
-`python3 tests/test_startup.py` guards against synchronous rendering from main and frame-completion gating of backlight restoration. All seven application translation units pass the ESP32-P4 compiler checks. Physical boot verification is still required; this repair must not be confused with resolution of the earlier intermittent solid-blue screen.
+`node --test .github/scripts/startup.test.mjs` guards against synchronous rendering from main and frame-completion gating of backlight restoration. All seven application translation units pass the ESP32-P4 compiler checks. Physical boot verification is still required; this repair must not be confused with resolution of the earlier intermittent solid-blue screen.
 
 
 ## Firmware 0.2.4: reproduced rotated-buffer completion race
@@ -204,7 +204,7 @@ Tracing rotated DOUBLE_FULL found a lost-completion race in esp_lvgl_adapter 0.6
 
 Validation: deterministic original-fails/patched-passes race test; startup guard; six watcher tests; core and network-worker tests; target compilation of all application translation units and the complete patched v9 adapter bridge. ESP-IDF explicitly reports that it selects the local override. Full linking could not complete here because manifest re-resolution needs access to the component registry, which this session cannot reach. The user's normal build must resolve the updated lockfile; do not manually fabricate lockfile hashes.
 
-Run `python3 tests/test_display_race.py` to reproduce the evidence. Physical acceptance: flash 0.2.4, retain monitor output for at least 15 minutes (longer than the reported 2–5 minute recurrence), exercise clock/settings/colours and navigation, and confirm heartbeat and frame counts continue without `UI stopped responding`. This is a reproduced and corrected driver defect strongly matching the runtime stalls; final attribution and resolution require that device run. No claim that OTA or automatic geolocation is implemented changes with this fix.
+Run `node --test .github/scripts/display-race.test.mjs` to reproduce the evidence. Physical acceptance: flash 0.2.4, retain monitor output for at least 15 minutes (longer than the reported 2–5 minute recurrence), exercise clock/settings/colours and navigation, and confirm heartbeat and frame counts continue without `UI stopped responding`. This is a reproduced and corrected driver defect strongly matching the runtime stalls; final attribution and resolution require that device run. No claim that OTA or automatic geolocation is implemented changes with this fix.
 
 
 ## Firmware 0.3.0: weather and clock summary
