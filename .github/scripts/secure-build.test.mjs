@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as sb from '../../scripts/secure-build.mjs';
+import * as ota from '../../scripts/ota-release.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (relative) => readFileSync(path.join(ROOT, relative), 'utf8');
@@ -179,7 +180,7 @@ test('layout identifier tracks hardware security', (t) => {
   assert.equal(layout(), 'ab-8mb-https-v1');
   assert.equal(layout('-DCONFIG_SECURE_BOOT_V2_ENABLED=1'), 'ab-8mb-https-v1');
   assert.equal(layout('-DCONFIG_SECURE_BOOT_V2_ENABLED=1', '-DCONFIG_SECURE_FLASH_ENC_ENABLED=1'), sb.LAYOUT);
-  assert.match(read('scripts/ota-release.py'), new RegExp(`^LAYOUT = '${sb.LAYOUT}'`, 'm'));
+  assert.equal(ota.LAYOUT, sb.LAYOUT);
 });
 
 test('signing proof with real espsecure and disposable keys', async (t) => {
@@ -270,16 +271,14 @@ test('signing proof with real espsecure and disposable keys', async (t) => {
     for (const name of readdirSync(output)) assert.ok(!readFileSync(path.join(output, name)).includes('PRIVATE'), name);
     writeFileSync(path.join(build, sb.APP), appImage(0));
     assert.throws(() => sb.signBuild(build, key, output, options), /secure version/);
-    // ota-release.py packages only the signed image.
+    // ota-release.mjs packages only the signed image.
     const otaKey = path.join(dir, 'ota.pem');
     const otaPublic = path.join(dir, 'ota-public.pem');
     sh('openssl', ['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', otaKey]);
     sh('openssl', ['pkey', '-in', otaKey, '-pubout', '-out', otaPublic]);
-    const pack = (file) => spawnSync('python3', [path.join(ROOT, 'scripts/ota-release.py'), 'package', '--image', file,
-      '--version', '1.0.0', '--key', otaKey, '--output', path.join(dir, 'ota')], { encoding: 'utf8', env });
-    // The signed image passes the Secure Boot check; this disposable OTA key then fails the committed public key.
-    assert.doesNotMatch(pack(image).stderr, /Secure Boot v2/);
-    assert.match(pack(path.join(build, sb.APP)).stderr, /Secure Boot v2/);
+    ota.packageRelease(path.join(dir, 'ota'), image, '1.0.0', otaKey, otaPublic);
+    assert.equal(JSON.parse(readFileSync(path.join(dir, 'ota/tempo-manifest.json'), 'utf8')).layout, sb.LAYOUT);
+    assert.throws(() => ota.packageRelease(path.join(dir, 'ota'), path.join(build, sb.APP), '1.0.0', otaKey, otaPublic), /Secure Boot v2/);
   });
 });
 
