@@ -70,9 +70,12 @@ export function buildAndFlash(port, run = runCommand, root = ROOT) {
     return false;
   }
   const baseline = path.join(root, 'build-host/watch-partition-table.bin');
-  if (!existsSync(baseline)) {
-    mkdirSync(path.dirname(baseline), { recursive: true });
-    writeFileSync(baseline, readFileSync(table));
+  mkdirSync(path.dirname(baseline), { recursive: true });
+  try {
+    // Exclusive create: record the first table once and never replace an existing baseline.
+    writeFileSync(baseline, readFileSync(table), { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
   }
   const originalTable = readFileSync(baseline);
   const before = fingerprint(root);

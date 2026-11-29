@@ -113,3 +113,11 @@ test('a failed flash is reported as a failure', () => {
   assert.equal(quietly(() => buildAndFlash('port', run, root)), false);
   assert.equal(count, 2);
 });
+
+test('an existing partition baseline is kept, not replaced by the current table', () => {
+  write('build-host/watch-partition-table.bin', 'recorded');
+  const { calls, run } = recorder();
+  assert.equal(quietly(() => buildAndFlash('port', run, root)), false);
+  assert.equal(calls.length, 1);
+  assert.equal(readFileSync(path.join(root, 'build-host/watch-partition-table.bin'), 'utf8'), 'recorded');
+});
