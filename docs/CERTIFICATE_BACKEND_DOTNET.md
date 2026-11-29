@@ -1,6 +1,7 @@
-# .NET certificate backend: design (Phase 1b)
+# .NET certificate backend: design (Phase 1c)
 
-Status: **proposed, revised after Simon's review; not approved**. This document
+Status: **approved by Simon. His decisions on Q1 to Q6 are recorded in
+section 13 and applied throughout this document**. This document
 describes how the Python certificate service in `services/certificates/` gets
 replaced. It adds no code. Nothing here is implemented, deployed or verified
 against Azure. Where a fact comes from documentation rather than a test, the
@@ -20,8 +21,8 @@ Baseline: `origin/main` at `4eae79b`. Related open PRs:
 | --- | --- |
 | H | Hosting is **Azure Functions Flex Consumption**: isolated worker, .NET 10, West Europe, VNet integration to the existing private endpoints, on-demand only with **no always-ready instances**. |
 | H1 | The **Container Apps environment, its apps and jobs, and the ACR are removed**. The managed `ME_` group (load balancer and public IP) goes with the environment. |
-| H2 | **Added: one Flex plan and one Function app, plus one new subnet** (/27 minimum, delegated to `Microsoft.App/environments`, separate from the Container Apps subnet). Code deploys as a zip package to blob storage. There is no ACR. |
-| H3 | Host storage: two options are given (section 2.3). **Simon decides.** |
+| H2 | **Added: two Flex apps (`device-api` and `worker`), each on its own plan, plus one new shared subnet** (/26, delegated to `Microsoft.App/environments`, separate from the Container Apps subnet). Code deploys as zip packages to blob storage. There is no ACR. Q3 decided this; see section 1.4. |
+| H3 | Host storage: **H3-b**, one dedicated Standard_LRS account shared by both apps, with a `CanNotDelete` lock (Q1). |
 | 1 | The enrollment URL is a stable custom name, `enroll.tempo.tinyrobotcompany.io`, served the cheapest way with a trusted certificate (section 2.5). |
 | 3 | Python equivalence is proven by **extending the existing** Python tests with the shared vectors. No new Python file. Zero Python at the end. |
 | 4 | No other new paid resources: no Application Insights and no extra storage accounts beyond the H3 choice. |
@@ -63,9 +64,10 @@ backend/
     Tempo.Certificates.Domain/                pure rules, BCL only (System.Security.Cryptography, System.Formats.Asn1)
     Tempo.Certificates.Application/           use cases and ports; depends on Domain
     Tempo.Certificates.Infrastructure/        Azure Tables, Key Vault, Blob, Spaceship, ACME, DNS adapters
-    Tempo.Certificates.Api/                   the single Function app: HTTP and timer triggers
+    Tempo.Certificates.Api/                   Function app "device-api": /v1/device, /health
+    Tempo.Certificates.Worker/                Function app "worker": timers, backup, /operator/v1/*
   tests/
-    Tempo.Certificates.{Domain,Application,Infrastructure,Api}.Tests/
+    Tempo.Certificates.{Domain,Application,Infrastructure,Api,Worker}.Tests/
     contract/v1/vectors.json                  shared request/response vectors (section 4.3)
 ```
 
@@ -94,16 +96,20 @@ checks the referenced assemblies, with no extra library.
 
 | Today | Identity | After |
 | --- | --- | --- |
-| Container App `…-api` | `…-api` | Function app `…-func`: `POST /v1/device`, `GET /health` |
-| Container App `…-worker` (always one replica) | `…-worker` | Same app: `DnsLane`, `DeviceLane` and `RegistryBackup` timers |
-| Job `…-factory` | `…-factory` | Same app: route `/operator/v1/factory`, using the **caller's** factory token (1.4). The factory identity is **not** assigned to the app |
-| Job `…-bootstrap` | `…-bootstrap` | Same app: route `/operator/v1/ca-account`, using the **caller's** bootstrap token. Not assigned to the app |
-| Jobs `…-registry-backup` and `…-restore` (#56, if merged) | `…-backup`, `…-restore` | Backup: daily timer, with the backup identity assigned to the app. Restore: operator route with the **caller's** restore token |
+| Container App `…-api` | `…-api` | Function app `…-device-api`: `POST /v1/device`, `GET /health`, the enroll custom domain. **No Key Vault rights** |
+| Container App `…-worker` (always one replica) | `…-worker` | Function app `…-worker`: `DnsLane`, `DeviceLane` and `RegistryBackup` timers |
+| Job `…-factory` | `…-factory` | Worker app: route `/operator/v1/factory`, using the **caller's** factory token (1.4). The factory identity is **not** assigned to any app |
+| Job `…-bootstrap` | `…-bootstrap` | Worker app: route `/operator/v1/ca-account`, using the **caller's** bootstrap token. Not assigned to any app |
+| Jobs `…-registry-backup` and `…-restore` (#56, if merged) | `…-backup`, `…-restore` | Backup: daily timer on the worker, with the backup identity assigned to the worker. Restore: worker operator route with the **caller's** restore token |
 | Container Apps environment, `ME_` LB and public IP, ACR | n/a | **Removed** |
 | Compute subnet `10.62.0.0/23` (delegated) | n/a | **Removed** after the environment is gone |
 
-Identities assigned to the Function app: `api`, `worker` and `backup`, all
-existing user-assigned identities (#56 creates `backup`).
+Identity assignments:
+
+- `device-api` gets only `api`;
+- `worker` gets `worker` and `backup`.
+
+All of these are existing user-assigned identities (#56 creates `backup`).
 
 ### 1.4 Privileged operator steps without Container Apps jobs: caller-token relay
 
@@ -137,7 +143,7 @@ Table, Key Vault and Blob storage. Without jobs, the options are:
 2. It obtains an access token for the data plane only:
    `az account get-access-token --resource https://storage.azure.com`, or
    `https://vault.azure.net` for bootstrap.
-3. It POSTs the input to `https://<app default host>/operator/v1/<step>` with
+3. It POSTs the input to `https://<worker default host>/operator/v1/<step>` with
    `Authorization: Bearer <token>`.
    - The input is the public key and serial; or the CA, the contact and the
      DNS-credential object; or the backup name and dry-run flag.
@@ -160,12 +166,59 @@ operator routes are rate-limited (one in flight per route), body-capped
 (8 KB) and audited with `operator_step_completed step=<name>` or
 `operator_step_failed step=<name>`.
 
-**Consequence of a single app.** `api` and `worker` now share one process.
-Code that runs device requests can technically use the worker identity, and so
-read Key Vault. Today the API container has no Key Vault access. If Simon wants
-this separation back, it needs a second Flex app. Its on-demand compute fits
-the same free grant, but it needs its own deployment storage, so a second host
-account and private endpoint at about €6.55 a month (question Q3).
+**Two apps at about €0 extra (Q3).** My earlier figure of €6.55 a month for a
+second app assumed a second host account and private endpoint. Learn shows
+neither is needed:
+
+- **Shared host storage.** "Multiple function apps can share the same storage
+  account without any problems." Host-ID collisions do not apply to Flex: "The
+  host ID considerations in this section don't apply to Flex Consumption"
+  ([Storage considerations, Shared storage accounts / Host ID considerations](https://learn.microsoft.com/azure/azure-functions/storage-considerations)).
+- **Shared subnet.** "You can share the same subnet with more than one app
+  running in a Flex Consumption plan", and /26 is "Recommended when hosting
+  multiple apps" ([Flex how-to, Subnet sharing / sizing](https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to)).
+- **Deployment containers.** Each app has its own deployment container in the
+  shared account (`deploy-device-api`, `deploy-worker`), so one app's package
+  cannot overwrite the other's (same page, *Configure deployment settings*).
+
+Isolation inside the shared account comes from **container-scoped** roles:
+
+- `api` holds Storage Blob Data Owner only on `deploy-device-api` and on the
+  host containers;
+- `worker` holds it only on `deploy-worker`, the host containers and the
+  backup container (through `backup`).
+
+The device API therefore cannot replace the worker's code.
+
+**Verify in Phase 2** (C1): Learn does not say whether container scope is
+enough for the host. It only names containers by the `azure-webjobs` and
+`scm` prefixes. If the host needs account scope, the device API could
+overwrite `deploy-worker` and so run code as the worker. In that case I stop
+and report. The fallback is a second dedicated account plus a private endpoint
+(about €6.55 a month), which needs Simon's decision.
+
+**Shared host containers.** The two apps also share `azure-webjobs-hosts`
+(timer leases) and `azure-webjobs-secrets` (function keys, including the
+worker's master key). The worker app must stay publicly reachable for the
+operator routes: GitHub-hosted runners have no fixed IPs, and App Service
+access restrictions filter by IP or service tag, not by path. A device-API
+identity that could read the worker's master key could therefore call the
+worker's `/admin/functions/*` and start timers.
+
+The fix is path isolation:
+
+- each app gets an explicit host ID, set with `AzureFunctionsWebHost__hostid`
+  ("between 1 and 32 characters": `tempo-device-api` and `tempo-worker`,
+  per [App settings](https://learn.microsoft.com/azure/azure-functions/functions-app-settings));
+- each identity's role on the two host containers carries an ABAC condition
+  limiting blob paths to its own host ID prefix. This is the same conditioned
+  assignment pattern #56 uses for delete-denied backups.
+
+**Verify in Phase 2**: the host uses `<hostId>/` prefixes in both containers.
+
+The operator routes live **only on the worker app** (Q4). They are not
+registered in `device-api` at all, and a test fails if they ever appear in the
+device-api function list.
 
 ## 2. Hosting on Flex Consumption
 
@@ -232,19 +285,17 @@ account and private endpoint at about €6.55 a month (question Q3).
 ### 2.2 Topology
 
 ```
-   devices ──HTTPS──► enroll.tempo.tinyrobotcompany.io  (CNAME → <app> default host; managed cert)
+   devices ──HTTPS──► enroll.tempo.tinyrobotcompany.io  (CNAME → device-api default host; managed cert)
                           │
-                ┌─────────▼──────────────────────────────────────────────┐
-                │ Flex plan (FC1) + Function app …-func, 512 MB,          │
-                │ max 3 instances, always-ready 0                          │
-                │ identities: api, worker, backup                          │
-                │ HTTP: /v1/device, /health, /operator/v1/* (default host) │
-                │ timers: DnsLane, DeviceLane, RegistryBackup              │
-                └─────────┬──────────────────────────────────────────────┘
-                          │ VNet integration: NEW subnet "functions" 10.62.3.0/27
-                          │ (delegated Microsoft.App/environments)
-                          ▼
-   private subnet 10.62.2.0/24:  table PE (existing) · vault PE (existing) · blob PE (new, host storage)
+     ┌────────────────────▼─────────────────────┐   ┌─────────────────────────────────────────────┐
+     │ plan A + …-device-api (identity api)     │   │ plan B + …-worker (identities worker,backup) │
+     │ 512 MB, max 3, always-ready 0            │   │ 512 MB, max 1, always-ready 0                │
+     │ /v1/device, /health  (NO Key Vault)      │   │ timers DnsLane/DeviceLane/RegistryBackup     │
+     │ host ID tempo-device-api                 │   │ /operator/v1/* ; host ID tempo-worker         │
+     └────────────────────┬─────────────────────┘   └──────────────────────┬──────────────────────┘
+                          └──────── VNet integration: NEW shared subnet "functions" 10.62.3.0/26 ───┘
+                                    (delegated Microsoft.App/environments)
+   private subnet 10.62.2.0/24:  table PE (existing) · vault PE (existing) · blob PE (new) → stfn… (H3-b, shared)
 ```
 
 App settings mirror today's environment variables: `TABLE_ENDPOINT`,
@@ -255,13 +306,15 @@ client IDs per identity. Host storage is set with
 
 Hardening:
 
-- `httpsOnly`, minimum TLS 1.2;
-- FTP and basic publishing credentials disabled;
-- `maximumInstanceCount: 3`, so admission stays bounded at 3 × 60 burst as
-  today;
-- HTTP concurrency 16 per instance, set with `scaleAndConcurrency`.
+- both apps: `httpsOnly`, minimum TLS 1.2, FTP and basic publishing
+  credentials disabled;
+- device-api: `maximumInstanceCount: 3`, so admission stays bounded at
+  3 × 60 burst as today, and HTTP concurrency 16 per instance through
+  `scaleAndConcurrency`;
+- worker: `maximumInstanceCount: 1`. Its HTTP functions are only the operator
+  routes.
 
-### 2.3 Host storage: Simon decides (H3)
+### 2.3 Host storage (decided: H3-b)
 
 Each option needs a **blob private endpoint**. Host storage must be reachable
 from the VNet-integrated app, and the existing data account has only table and
@@ -277,7 +330,13 @@ Not proposed (H3-c): a dedicated account with public network access and
 Entra-only auth would save the €6.55 private endpoint, but it breaks the
 private data-plane baseline.
 
-My recommendation is **H3-b**. For about €0.05 a month more, it keeps the
+**Decision (Q1): H3-b**, Standard_LRS with a `CanNotDelete` lock. Both apps
+share it, through per-app deployment containers and the path-scoped host roles
+in 1.4. The backup lifecycle rule is filtered to the
+`device-registry-backups/` prefix only, because Learn warns that lifecycle
+policies "could remove blobs, such as keys, needed by the Functions host"
+([Storage considerations](https://learn.microsoft.com/azure/azure-functions/storage-considerations)).
+I recommended H3-b because For about €0.05 a month more, it keeps the
 registry account single-purpose, and it puts the immutable backups in a
 different account from the data they protect.
 
@@ -286,7 +345,7 @@ different account from the data they protect.
 | Function | Schedule | Body |
 | --- | --- | --- |
 | `DnsLane` | `*/30 * * * * *` | nonce sweep, then due `dns` jobs (`WorkerCycle.Run("dns")`) |
-| `DeviceLane` | `0 * * * * *` (every **60 s**, proposed) or `*/30 * * * * *` (as today) | nonce sweep, then due `device` jobs. At minute 0 of each hour it also runs the #54 expiry check, which keeps one `certificate_expiring_soon` or `certificate_expiry_check_failed` event per hour |
+| `DeviceLane` | `0 * * * * *` (every **60 s**, decided Q2) | nonce sweep, then due `device` jobs. At minute 0 of each hour it also runs the #54 expiry check, which keeps one `certificate_expiring_soon` or `certificate_expiry_check_failed` event per hour |
 | `RegistryBackup` | `0 17 3 * * *` | the #56 export (section 9) |
 
 - **Lane isolation.** The lanes are separate functions, so a 4-minute ACME job
@@ -316,7 +375,7 @@ executions overlap on one instance):
 With `DeviceLane` at 30 s, GB-s goes just over the grant. The excess is cents,
 but the margin is gone. Hence the proposal to run `DeviceLane` every 60 s:
 certificate jobs may wait up to 30 s longer, while address changes keep their
-30 s lane. This is question Q2. The grant is per subscription, so any other
+30 s lane. Simon chose 60 s (Q2). The grant is per subscription, so any other
 Flex app in the subscription would share it.
 
 ### 2.5 `enroll.tempo.tinyrobotcompany.io` with a trusted certificate
@@ -568,7 +627,8 @@ Today's Python cap is up to 4 orders a day per device, which allows 28 a week.
     so a rollback to Python is never less strict than today.
   - Python ignores, and preserves, the extra field, because its `REPLACE`
     writes back the whole row.
-- **Fleet: at most 40 per rolling 7 days** for `tinyrobotcompany.io`. One
+- **Fleet: at most 40 per rolling 7 days** (decided Q5; configurable through the
+  `FLEET_ISSUANCE_LIMIT` app setting, default 40, accepted range 1 to 45) for `tinyrobotcompany.io`. One
   `DeviceState` row (`PartitionKey=fleet`, `RowKey=issuance`) holds the
   history, updated with ETags. Python's `candidates` and nonce queries never
   match it.
@@ -597,7 +657,7 @@ become `MemoryDeviceStore`, `TableClientFake`, `RecordingDns` and
 | Python file | .NET test classes |
 | --- | --- |
 | `test_service.py` (20) | `Application.Tests/DeviceRequestHandlerTests`, `JobProcessorTests`. `Domain.Tests/CsrPolicyTests`, `LanAddressTests`, `RequestSignatureTests`, `RequestDecoderTests`. `Api.Tests/DeviceFunctionTests`. `Infrastructure.Tests/SpaceshipDnsProviderTests` |
-| `test_backend_guards.py` (9) | `DeviceRequestHandlerTests`, `SpaceshipDnsProviderTests`, `Api.Tests/AdmissionTests`, `Domain.Tests/AdmissionGateTests`, `Api.Tests/LaneIsolationTests` (two timer bodies with barriers) |
+| `test_backend_guards.py` (9) | `DeviceRequestHandlerTests`, `SpaceshipDnsProviderTests`, `Api.Tests/AdmissionTests`, `Domain.Tests/AdmissionGateTests`, `Worker.Tests/LaneIsolationTests` (two timer bodies with barriers) |
 | `test_secret_cache.py` (4) | `SecretCacheTests`, `SpaceshipDnsProviderTests`, `WorkerCycleTests`, `CloudIssuerTests` |
 | `test_adapters.py` (13) | `Infrastructure.Tests/TableDeviceStoreTests` (fake) **and** `TableDeviceStoreAzuriteTests`, `CertificateChainVerifierTests`, `WorkerCycleTests`, `DeviceRequestHandlerStoreTests` |
 
@@ -690,9 +750,9 @@ It registers a dedicated test identity, then sends signed `status` requests to
 
 | File | Change |
 | --- | --- |
-| `infra/certificates/functions.bicep` (new, compute group) | Flex plan `FC1`. Site `functionapp,linux`, `DOTNET-ISOLATED` 10.0, 512 MB, max 3 instances, HTTP concurrency 16, `virtualNetworkSubnetId`, identities api, worker and backup, `functionAppConfig.deployment.storage` (`UserAssignedIdentity` = worker). A diagnostic setting sending `FunctionAppLogs` to the existing workspace. Host name binding and managed certificate (C2) |
-| `network.bicep` | New subnet `functions` `10.62.3.0/27`, delegated to `Microsoft.App/environments`. The `privatelink.blob` zone and VNet link (if #56 did not already add them). Later, removal of the `compute` subnet (C6) |
-| `data.bicep` or the new account module (H3) | Blob service, containers `azure-webjobs-hosts`, `deployment` and `device-registry-backups` (90-day time-based immutability, 365-day lifecycle), Blob Data Owner for worker, the backup writer role with delete denied (#56 pattern) |
+| `infra/certificates/functions.bicep` (new, compute group) | Two Flex plans (`FC1`) and two sites (`functionapp,linux`, `DOTNET-ISOLATED` 10.0, 512 MB, `virtualNetworkSubnetId` = shared subnet):<br>• `…-device-api`: identity `api`, max 3, HTTP concurrency 16, host ID `tempo-device-api`, deployment container `deploy-device-api`, enroll host binding and managed certificate (C2);<br>• `…-worker`: identities `worker` and `backup`, max 1, host ID `tempo-worker`, deployment container `deploy-worker`.<br>A `FunctionAppLogs` diagnostic setting on each site, to the existing workspace |
+| `network.bicep` | New subnet `functions` `10.62.3.0/26` (shared by both apps), delegated to `Microsoft.App/environments`. The `privatelink.blob` zone and VNet link (if #56 did not already add them). Later, removal of the `compute` subnet (C6) |
+| `data.bicep` (H3-b account `stfn<project><unique>`, Standard_LRS, `CanNotDelete` lock) | Containers `azure-webjobs-hosts`, `azure-webjobs-secrets`, `deploy-device-api`, `deploy-worker` and `device-registry-backups` (90-day time-based immutability; 365-day lifecycle filtered to that prefix only). Container-scoped and path-conditioned role assignments (table below) |
 | `endpoints.bicep` | Blob private endpoint for the H3 account |
 | `security.bicep` | Federated credentials for factory, bootstrap and restore, each bound to its own GitHub environment. Bootstrap keeps Key Vault Secrets Officer. `backup` and `restore` identities if #56 has not created them |
 | `compute.bicep` | Unchanged during the parallel run, then deleted in C6 |
@@ -705,10 +765,11 @@ Key Vault Officer or backup read.
 
 | Principal | Scope | Role | Held by app? |
 | --- | --- | --- | --- |
-| api | `DeviceRegistry`, `DeviceState` | Table Data Reader, Table Data Contributor | yes |
-| worker | same + Key Vault | same + Secrets User | yes |
-| worker | H3 account | Storage Blob Data Owner (host and deployment) | yes |
-| backup | `DeviceRegistry`; backups container | Table Data Reader; Blob Data Contributor with delete denied | yes |
+| api | `DeviceRegistry`, `DeviceState` | Table Data Reader, Table Data Contributor. **No Key Vault role** | yes (device-api) |
+| worker | same + Key Vault | same + Secrets User | yes (worker) |
+| api | `deploy-device-api`; `azure-webjobs-hosts` and `azure-webjobs-secrets` with path condition `tempo-device-api/` | Storage Blob Data Owner | yes (device-api) |
+| worker | `deploy-worker`; the host containers with path condition `tempo-worker/` | Storage Blob Data Owner | yes (worker) |
+| backup | `DeviceRegistry`; backups container | Table Data Reader; Blob Data Contributor with delete denied | yes (worker) |
 | factory | `DeviceRegistry` | Table Data Contributor | **no** (caller token) |
 | bootstrap | Key Vault | Secrets Officer | **no** (caller token) |
 | restore | backups container; `DeviceRegistry` | Blob Data Reader; Table Data Contributor | **no** (caller token) |
@@ -724,21 +785,23 @@ Key Vault Officer or backup read.
   - (backup and restore jobs, and #56's storage account and blob endpoint);
   - ACR;
   - compute subnet.
-- Added (4 or 5): plan, site, subnet, blob PE, and the H3-b account if
-  chosen. The DNS zone only if #56 did not add it.
-- The count goes down.
+- Added (7): two plans, two sites, subnet, H3-b account, blob PE. The DNS
+  zone only if #56 did not add it.
+- Net: the count does not grow, and falls by 1 (or by 4 with #56).
 
 `delegation.test.sh` already derives roles per group from the modules
 `main.bicep` maps. A new `.github/scripts/infrastructure-functions.test.sh`
 checks the compiled template:
 
-- exactly one Flex plan and one site;
+- exactly two Flex plans and two sites, sharing one subnet and one host account;
+- distinct host IDs and distinct deployment containers;
+- device-api holds only `api`, and `api` has no Key Vault role;
 - always-ready is 0;
-- max instances 3;
+- max instances 3 on device-api and 1 on worker;
 - the subnet is delegated and is not the Container Apps subnet;
 - storage is private and Entra-only;
 - `routePrefix` is empty;
-- no factory, bootstrap or restore identity on the site;
+- no factory, bootstrap or restore identity on either site.
 - the diagnostic setting is present.
 
 ## 6. CI, hooks, coverage and delivery
@@ -774,30 +837,33 @@ checks the compiled template:
   file and name so history stays (`.github/scripts/certificate-image.test.sh`
   is now mine). On push to `main` touching `backend/**` or `global.json`:
   1. run `scripts/test-backend.sh`;
-  2. run `dotnet publish backend/src/Tempo.Certificates.Api` (Release,
-     `linux-x64`, deterministic, `ContinuousIntegrationBuild`);
-  3. create `tempo-certificates.zip` and its `sha256`;
+  2. run `dotnet publish` for `Tempo.Certificates.Api` and `Tempo.Certificates.Worker`
+     (Release, `linux-x64`, deterministic, `ContinuousIntegrationBuild`);
+  3. create `device-api.zip`, `worker.zip` and `SHA256SUMS`;
   4. `upload-artifact` with **`retention-days: 90`**;
   5. write the step summary: run ID and SHA-256.
 
   The build has no Azure access, so `scripts/certificate-image.sh` drops its
   `az acr build` path. Its Waveform guard moves to `backend/src`.
 - Promotion works like `imageDigest` today. A reviewed PR sets
-  `backendPackageSha256` and `backendBuildRunId` in `main.bicep`.
+  `backendPackageSha256` (the SHA-256 of `SHA256SUMS`, which pins both zips)
+  and `backendBuildRunId` in `main.bicep`.
 - `infrastructure-deploy.yaml` (code-deploy steps now mine), after
   `az deployment sub create`:
   1. `actions/download-artifact` from `backendBuildRunId`, with
      `actions: read`;
-  2. **check that the SHA-256 equals `backendPackageSha256`**, and fail
-     otherwise;
-  3. `az functionapp deployment source config-zip --src tempo-certificates.zip`.
-     The platform writes it to the deployment container;
+  2. **check that `SHA256SUMS` hashes to `backendPackageSha256` and that both
+     zips match it**, and fail otherwise;
+  3. `az functionapp deployment source config-zip` for each app with its own
+     zip. The platform writes each package to that app's deployment
+     container;
   4. `scripts/infrastructure/verify.sh` (now mine) checks:
      - `GET /health`;
      - `POST /v1/device` with `{}` gives 400 `invalid_fields` with
        `Cache-Control: no-store`. This is a pure decode error with no storage
        access;
-     - the expected function list.
+     - the expected function list of each app. The operator routes must be
+       absent from device-api.
 
   An artifact older than 90 days cannot be promoted. Build again and review the
   new hash.
@@ -822,7 +888,8 @@ These are floors that may not be lowered:
 ```json
 { "overall": 80,
   "layers": { "Tempo.Certificates.Domain": 95, "Tempo.Certificates.Application": 90,
-              "Tempo.Certificates.Infrastructure": 75, "Tempo.Certificates.Api": 75 } }
+              "Tempo.Certificates.Infrastructure": 75, "Tempo.Certificates.Api": 75,
+              "Tempo.Certificates.Worker": 75 } }
 ```
 
 Line and branch coverage both count. The checker is Node 22 with its own
@@ -832,18 +899,23 @@ Line and branch coverage both count. The checker is Node 22 with its own
 
 Data stays compatible in both directions throughout: same rows, fields and
 types (3.3), additive fields only (3.5), and workers that are safe to run
-concurrently. Cut over **while `acmeEnvironment` is `staging`**, before #58,
-and **before any device is built with an enrollment URL**.
+concurrently. Cut over **while `acmeEnvironment` is `staging`**, before #58.
+
+The prototype is locked **before** cutover, with the current Container Apps
+enrollment URL (#57, `sdkconfig.production`). Its URL therefore has to change
+through an OTA release (step C5b) before anything is retired. The firmware
+code does not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 
 | Step | Change (reviewed PR, deployed by the pipeline) | Verification | Rollback |
 | --- | --- | --- | --- |
 | C0 | Operator bootstrap re-run for the new delegable role. Subnet, blob PE and H3 storage merged | Bootstrap outputs, `what-if` | revert |
 | C1 | Flex plan and app deployed, package deployed. `AzureWebJobs.DnsLane.Disabled`, `…DeviceLane.Disabled` and `…RegistryBackup.Disabled` set to `true`. Python api, worker and jobs still serve | `verify.sh` probes, `FunctionAppLogs` rows arrive, timers listed | revert the module |
-| C2 | Simon adds the CNAME, `asuid` TXT (and CAA if needed). The PR adds the host binding and managed certificate | `https://enroll.tempo…/health` with a trusted chain. Root present in `esp_crt_bundle` | remove the binding. Firmware not yet built |
+| C2 | Simon adds the CNAME, `asuid` TXT (and CAA if needed). The PR adds the host binding and managed certificate on device-api | `https://enroll.tempo…/health` with a trusted chain. Root present in `esp_crt_bundle` | remove the binding. No firmware uses it yet |
 | C3 | Operator routes live. Simon runs CA bootstrap through the relay on staging (idempotent: reuses the account), then the factory smoke test with a test identity (decision 5) | `ca_account_ready ca=staging created=false`. Registry row present. Signed `status` to enroll returns 200 | the Python jobs still exist |
-| C4 | Timers enabled. Container Apps worker `minReplicas: 0`. Firmware build value is the enroll URL. Device acceptance on staging | Issuance, renewal and address change on a device. Alerts quiet for 24 h | timers disabled, worker `minReplicas: 1` |
+| C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API keeps serving the locked prototype at its old URL, on the same data | Issuance, renewal and address change on a device. Alerts quiet for 24 h | timers disabled, worker `minReplicas: 1` |
 | C5 | Soak for at least 7 days and one renewal | no alerts, vectors green | as C4 |
-| C6a | **Delete-exception PR** (decision 6), described below | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
+| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production` (firmware owner, #57 pipeline). Simon approves the OTA release | The prototype reports the new version. Its signed `status` and an address change arrive at `device-api` (`FunctionAppLogs`), and no further requests reach the Container Apps API (`ContainerAppConsoleLogs_CL`). Enrollment state is intact | OTA back to the previous release. The old URL still works until C6a |
+| C6a | **Delete-exception PR** (decision 6), described below. Only after C5b is confirmed | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
 | C6b | Follow-up PR removes the exception and the step. PRs 11a and 11b delete Python | preview shows no deletes | n/a |
 
 **Why deletes need a dedicated step.** `az deployment sub create` is
@@ -969,7 +1041,7 @@ prices from the Azure Retail Prices API (EUR, West Europe, 2026-11-28/29):
 | Container Apps compute (worker at idle rates, API scale-to-zero), within the free grant | about €0 |
 | **Derived total** | **about €38.2**, matching the measured €38 |
 
-**After** (on-demand Flex, no always-ready, H3-b recommended):
+**After** (two on-demand Flex apps, no always-ready, H3-b):
 
 | Change | EUR per month |
 | --- | --- |
@@ -979,9 +1051,10 @@ prices from the Azure Retail Prices API (EUR, West Europe, 2026-11-28/29):
 | + blob private endpoint (H3) | +6.55 |
 | + `privatelink.blob` zone (0 if #56 merged it) | +0.45 |
 | + H3-b account capacity and operations (H3-a: about €0.10 operations only) | +0.15 |
-| + Flex executions and GB-s (section 2.4: within grant at `DeviceLane` 60 s; about €0.06 over at 30 s) | +0 |
+| + Flex executions and GB-s for both apps (section 2.4, within the shared free grant) | +0 |
+| + second app, second plan, shared host account and subnet (Q3) | +0 |
 | + `FunctionAppLogs` ingestion (within the workspace's existing volume and cap) | about +0 |
-| **Total after** | **about €20.7 a month** (H3-a: about €20.6), a saving of about **€17.5 a month (46%)** |
+| **Total after** | **about €20.7 a month**, a saving of about **€17.5 a month (46%)** |
 
 #56 as drafted would have added about €8 a month (blob endpoint, zone, GRS
 account). This design avoids that.
@@ -1000,12 +1073,12 @@ PR carries its tests (Red, Green, Refactor) and a changeset where required.
 | 4 | `feat/backend-application` | Handler, job processor, issuance budget, cycle, cache, cloud issuer, events | about 75 KB | 3 |
 | 5 | `feat/backend-tables-keyvault-dns` | `TableDeviceStore` and codec (Azurite), Key Vault, Spaceship | about 70 KB | 4 |
 | 6 | `feat/backend-acme` | Certes spike (3.1), then issuer, chain verifier, TXT probe | about 60 KB | 5 |
-| 7 | `feat/backend-function-app` | Api host: HTTP, timers, `host.json`, all vectors | about 70 KB | 6 |
+| 7 | `feat/backend-function-apps` | Api (device-api) and Worker hosts, `host.json`, all vectors, function-list guard | about 70 KB | 6 |
 | 8 | `feat/backend-operator-steps` | Factory, CA bootstrap (per CA) and restore relay routes, backup timer, token-claim checks | about 70 KB | 7 |
 | 9 | `ci/backend-package-delivery` | Package build workflow, `certificate-image.sh` and its test, deploy-workflow code-deploy steps, `verify.sh` | about 30 KB | 7 |
 | 10 | `feat/infra-flex-function-app` | Subnet, H3 storage, blob PE, `functions.bicep`, delegable role, template guard test (C0 to C1) | about 40 KB | 8, 9, H3 decision |
 | 11 | `feat/infra-enroll-domain` | Host binding and managed certificate (C2) | about 5 KB | 10, DNS records |
-| 12 | `ci/operator-relay-workflows` | `certificate-account.yaml` and `.sh` rewrite, restore workflow, factory workflow contract (C3) | about 25 KB | 10 |
+| 12 | `ci/operator-relay-workflows` | `certificate-account.yaml` and `.sh` rewrite, restore workflow, `factory-register.sh` and `.yaml` relay call (C3) | about 25 KB | 10, #59 merged |
 | 13 | `feat/infra-worker-cutover` | Timers on, Container Apps worker to zero (C4) | about 3 KB | 12 |
 | 14 | `chore/infra-retire-container-apps` | `retire.json`, delete step and guard (C6a) | about 10 KB | C5 complete |
 | 15 | `chore/infra-remove-retire-step` | Remove the delete exception, `compute.bicep` and the AcrPull roles (C6b) | about 15 KB | 14 applied |
@@ -1018,48 +1091,39 @@ from the start.
 
 ## 12. Ownership and requests outside it
 
-Now mine (AiC reassignment):
+Mine (AiC reassignments up to Phase 1c):
 
 - the `backend/` folder;
 - the compute parts of `main.bicep`, plus `compute.bicep`, `functions.bicep`,
-  and the network, bootstrap and environment changes listed above;
+  `network.bicep` and `bootstrap.bicep`;
+- `data.bicep`, `endpoints.bicep` and `security.bicep`;
 - `certificate-image.*`, `certificate-account.*`;
 - `scripts/test-all.sh` (dotnet wiring);
 - `.github/scripts/certificate-image.test.sh`, `infrastructure-changes.sh`;
-- `infrastructure-deploy.yaml` and `verify.sh` (code-deploy steps).
+- `infrastructure-deploy.yaml` (the code-deploy steps and the C6a delete
+  step) and `verify.sh`;
+- in PR 12, after #59 merges: `scripts/factory-register.sh` and
+  `factory-register.yaml`, for the relay call.
 
-Still outside my ownership:
+Outside my ownership:
 
-1. **The delete step (C6a) in `infrastructure-deploy.yaml`** is not a
-   code-deploy step. AiC should confirm that it falls under decision 6 and
-   belongs to me.
-2. `data.bicep`, `endpoints.bicep` and `security.bicep` changes (H3 storage,
-   blob PE, federated credentials). These are needed by the design, so I
-   assume the "changes your design needs" reassignment covers them. AiC please
-   confirm.
-3. Agent 4:
-   - add the `FunctionAppLogs` leg in `ops.bicep`;
+1. Agent 4:
+   - add the `FunctionAppLogs` leg to the `ops.bicep` alerts;
    - point `infrastructure-alerts.test.sh` and `infrastructure-backup.test.sh`
      at `backend/src`;
-   - build no #56 storage account or jobs. Keep its docs and alerts, and point
-     them at the timer and relay.
-4. Factory agent (#59): `scripts/factory-register.sh` and its workflow call
-   `POST /operator/v1/factory` with the factory identity's storage token (1.4)
-   instead of `az containerapp job start`. The inputs (public key, serial) are
-   unchanged.
+   - build no #56 storage account or jobs.
+2. #58: `acmeEnvironment`.
+3. The firmware owner: the C5b `sdkconfig.production` URL change and its OTA
+   release.
 
-## 13. Open questions for Simon
+## 13. Decisions (Simon, 2026-11-29)
 
-- **Q1 (H3).** Host storage: reuse the data account (H3-a) or use a dedicated
-  Standard_LRS or GRS account (H3-b, recommended)? The cost difference is
-  about €0.05 a month (section 2.3).
-- **Q2.** Run `DeviceLane` every 60 s, which keeps it inside the free grant
-  with margin, or every 30 s as today, which goes about €0.06 a month over?
-- **Q3.** Accept that api and worker share one process, so the device-API code
-  path can technically read Key Vault? Or pay about €6.55 a month for a second
-  Flex app with its own host storage endpoint, to keep today's separation?
-- **Q4.** Accept the caller-token relay (1.4) for factory, CA bootstrap and
-  restore? This is the only zero-cost way that keeps their privileges out of
-  the app without Container Apps jobs or paid GitHub runners.
-- **Q5.** Add the fleet-wide issuance cap of 40 per rolling 7 days (3.5)?
-  Recommended.
+| # | Decision |
+| --- | --- |
+| Q1 | H3-b: a dedicated Standard_LRS host account with a `CanNotDelete` lock, shared by both apps |
+| Q2 | `DeviceLane` runs every 60 s |
+| Q3 | Two apps, `device-api` (no Key Vault rights) and `worker`, sharing one host account and one /26 subnet at about €0 extra (section 1.4). If Phase 2 shows the host needs account-scope roles, I stop and report |
+| Q4 | Caller-token relay accepted. Operator routes are on the worker app only |
+| Q5 | Fleet cap of 40 per rolling 7 days, configurable |
+| Q6 | Reassignments as in section 12 |
+| Cutover | The prototype is locked before cutover with the Container Apps URL. Step C5b (firmware URL change by OTA, then confirmed enrollment over the new URL) comes before C6a |
