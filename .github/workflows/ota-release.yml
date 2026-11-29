@@ -6,7 +6,7 @@ on:
     paths:
       - 'firmware/**'
       - 'companion/shortcut/**'
-      - 'scripts/ota-release.py'
+      - 'scripts/ota-release.mjs'
       - '.github/scripts/ota-release-head.sh'
       - '.github/workflows/ota-release.yml'
 # Serial publication prevents two merges allocating the same version.
@@ -56,6 +56,9 @@ jobs:
           persist-credentials: false
       - name: Recheck release commit after approval
         run: bash .github/scripts/ota-release-head.sh
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
       # Check out ESP-IDF before planning so no later checkout runs after release metadata exists.
       - name: Checkout pinned ESP-IDF
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -69,7 +72,7 @@ jobs:
         id: plan
         run: |
           git fetch origin '+refs/tags/*:refs/tags/*'
-          version=$(python3 scripts/ota-release.py plan)
+          version=$(node scripts/ota-release.mjs plan)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build credential-free release firmware
         env:
@@ -97,7 +100,7 @@ jobs:
           signing_key=$(mktemp)
           trap 'rm -f "$signing_key"' EXIT
           printf '%s\n' "$OTA_SIGNING_PRIVATE_KEY" > "$signing_key"
-          python3 scripts/ota-release.py package --image firmware/build/weather_station.bin --version "$RELEASE_VERSION" --key "$signing_key"
+          node scripts/ota-release.mjs package --image firmware/build/weather_station.bin --version "$RELEASE_VERSION" --key "$signing_key"
       - name: Publish complete release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,6 +136,6 @@ jobs:
           gh release upload "$tag" build-host/release/tempo.bin build-host/release/tempo-manifest.json build-host/release/tempo-manifest.sig build-host/release/SHA256SUMS build-host/release/dependencies.lock build-host/release/release.json build-host/release/notes.md
           mkdir "$verification/downloaded"
           gh release download "$tag" --pattern '*' --dir "$verification/downloaded"
-          python3 scripts/ota-release.py verify-assets --downloaded "$verification/downloaded"
+          node scripts/ota-release.mjs verify-assets --downloaded "$verification/downloaded"
           bash .github/scripts/ota-release-head.sh
           gh release edit "$tag" --draft=false --latest --notes-file build-host/release/notes.md
