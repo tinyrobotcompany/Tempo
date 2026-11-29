@@ -47,8 +47,8 @@ jq -e '.template.resources | (if type == "object" then [.[]] else . end) | map(s
   || fail 'rule criteria do not count matching log events by name with per-event thresholds'
 # Language-neutral source: Container Apps console logs and Application Insights
 # traces (Functions), tolerating whichever table does not exist yet.
-jq -e '.template.variables.logs | test("^union isfuzzy=true \\(datatable\\(TimeGenerated:datetime, Message:string\\)\\[\\]\\), ") and test("ContainerAppConsoleLogs_CL \\| project TimeGenerated, Message = Log_s") and test("AppTraces \\| project TimeGenerated, Message")' <<<"$ops" >/dev/null \
-  || fail 'alerts must read both console logs and Application Insights traces'
+jq -e '.template.variables.logs | test("^union isfuzzy=true \\(datatable\\(TimeGenerated:datetime, Message:string\\)\\[\\]\\), ") and test("ContainerAppConsoleLogs_CL \\| project TimeGenerated, Message = Log_s") and test("AppTraces \\| project TimeGenerated, Message") and test("FunctionAppLogs \\| project TimeGenerated, Message")' <<<"$ops" >/dev/null \
+  || fail 'alerts must read console logs, Application Insights traces and Function App logs'
 # Event names are the cross-component contract: snake_case and documented.
 while IFS= read -r event; do
   [[ "$event" =~ ^[a-z]+(_[a-z]+)+$ ]] || fail "event name $event is not snake_case"
