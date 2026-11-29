@@ -1,5 +1,5 @@
 {
-"comment": "Shared contract vectors (wire contract v1: request decoding), run by backend/tests/Tempo.Certificates.Domain.Tests and services/certificates/tests/test_service.py. A body is UTF-8 text (\"body\", plus \"pad\" trailing spaces), raw bytes (\"body_b64\"), or \"body_parts\": strings and [text, count] repeats. Expected issued_at may use the same parts form.",
+"comment": "Contract vectors (wire contract v1: request decoding) asserted by backend/tests/Tempo.Certificates.Domain.Tests. Expected outcomes are derived from protocol.decode and the cases in the existing Python tests (services/certificates/tests), following CPython 3.14 json.loads semantics. A body is UTF-8 text (\"body\", plus \"pad\" trailing spaces), raw bytes (\"body_b64\"), or \"body_parts\": strings and [text, count] repeats. Expected issued_at may use the same parts form.",
 "decode": [
 {"name":"empty body is rejected as too large (protocol.py checks \"not body\")","body":"","expect":{"rejected":"request_too_large","status":413}},
 {"name":"body of exactly 6144 bytes is accepted","body":"{\"device_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"action\":\"status\",\"nonce\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"issued_at\":1800000000}","pad":5980,"expect":{"accepted":{"action":"status","issued_at":"1800000000","extra_type":null}}},

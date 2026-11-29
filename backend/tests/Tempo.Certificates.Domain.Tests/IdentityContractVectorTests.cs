@@ -7,9 +7,8 @@ using Tempo.Certificates.Domain.Json;
 namespace Tempo.Certificates.Domain.Tests;
 
 /// <summary>
-/// Address, hostname, device id, signature and CSR rules must give the same
-/// answer as protocol.py for every shared vector (the Python service tests run
-/// the same file).
+/// Address, hostname, device id, signature and CSR rules must give the answer
+/// protocol.py gives, for every vector derived from it and from its existing tests.
 /// </summary>
 public sealed class IdentityContractVectorTests
 {
