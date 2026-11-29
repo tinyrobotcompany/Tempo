@@ -69,6 +69,10 @@ encrypted `nvs_keys` at `0x1A000`, and app at `0x20000`.
    `secure_boot_public_key.pem`.
    `--signing-public-key` must be the same key as `secure_boot_public_key.pem`,
    and the bootloader and app must verify against it.
+   `secure_boot_public_key.pem` comes from the folder being checked, so it is
+   only *compared* with your key and never trusted. Your `RELEASE-public.pem`
+   must come from the release owner (step 2.4) and match the owner's
+   fingerprint record (step 3.1).
 4. **The flash plan.** `flash_args` names exactly the four signed images, with
    the bootloader at `0x2000` and the partition table at `0x10000`, and no image
    overlaps the next. The script flashes the signed copies, never the unsigned
@@ -167,16 +171,27 @@ ESP-IDF activated, create the backup key:
 You should see `RSA 3072 private key in PEM format written to ...`.
 
 2.2. Make its public half: `openssl pkey -in tempo-secure-boot-backup.pem -pubout -out tempo-secure-boot-backup-public.pem`.
-Copy only the `-public.pem` file to the factory Mac.
+Then record its fingerprint:
+`espsecure digest-sbv2-public-key --keyfile tempo-secure-boot-backup-public.pem --output backup-digest.bin && xxd -p -c 64 backup-digest.bin`.
+Write the 64-character result into the backup key's password-manager entry,
+then delete `backup-digest.bin`. Copy only the `-public.pem` file to the
+factory Mac, as `BACKUP-public.pem`.
 
 2.3. Store the backup **private** key separately from the release key: a
 different password-manager vault or a different safe. Do not put it in GitHub,
 in this repository, or anywhere next to the release key. Do not use it to sign
 releases.
 
-2.4. Use the release public key that came with the signed build,
-`build-host/secure-release/secure_boot_public_key.pem`, as `RELEASE-public.pem`. The release private key's backup is the owner's offline copy described
-in `docs/RELEASING.md`.
+2.4. Get `RELEASE-public.pem` from the release key's owner, **not** from the
+signed build folder. A key taken from the folder you are about to verify would
+prove nothing. On the offline machine that holds the release **private** key
+(see `docs/RELEASING.md`), the owner runs:
+`openssl pkey -in <offline release key> -pubout -out RELEASE-public.pem`
+and
+`espsecure digest-sbv2-public-key --keyfile RELEASE-public.pem --output release-digest.bin && xxd -p -c 64 release-digest.bin`.
+The owner keeps the 64-character fingerprint in their own record, for example
+the release key's password-manager entry. Only `RELEASE-public.pem` is copied
+to the factory Mac. The private key never leaves the offline machine.
 
 2.5. Check both backups open, and are the keys whose fingerprints step 3.2 prints.
 The script refuses to start unless both public keys are given and they are different keys.
@@ -187,7 +202,15 @@ The order follows Espressif's guide: flash encryption first, then Secure Boot.
 Secure Boot's final step (write-protecting `RD_DIS`) stops any further key from
 being read-protected, so all secret keys must be burned before it.
 
-3.1. Dry run with your inputs:
+3.1. **Check both public keys against the owners' records.** On the factory Mac, run:
+`espsecure digest-sbv2-public-key --keyfile RELEASE-public.pem --output release-check.bin && xxd -p -c 64 release-check.bin`
+and the same for `BACKUP-public.pem`. Read each 64-character result to the
+key's owner, or compare it with the record from step 2.2 or 2.4. Every
+character must match. The first 16 characters are also the fingerprints that
+step 3.2 prints. **If either one differs, stop.** You have the wrong key file,
+or it was changed. Get a fresh copy from the owner. Delete the two `-check.bin` files.
+
+3.1a. Dry run with your inputs:
 `node scripts/factory-lockdown.mjs --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT`
 You should see `Host checks passed` and 12 numbered steps, nine marked `IRREVERSIBLE`.
 If you see `REFUSED`, the message names what is wrong with the build or key. Do not continue.
@@ -195,7 +218,9 @@ If you see `REFUSED`, the message names what is wrong with the build or key. Do 
 3.2. Start the real run:
 `node scripts/factory-lockdown.mjs --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT --port PORT --execute`
 It prints the two keys' fingerprints and asks you to type
-`I HAVE VERIFIED OFFLINE BACKUPS OF <release> AND <backup>`. Type it only if step 2 is done.
+`I HAVE VERIFIED OFFLINE BACKUPS OF <release> AND <backup>`. Type it only if
+step 2 is done and both fingerprints are the ones you checked in step 3.1.
+If either differs, stop.
 It then reads the eFuses. It stops before changing anything if:
 - the board's MAC is not the MAC recorded in `UNIT/manifest.json` by the
   backup (`Connected board MAC ... is not the backed-up board ...`). You may
