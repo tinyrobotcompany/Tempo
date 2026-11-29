@@ -58,7 +58,8 @@ encrypted `nvs_keys` at `0x1A000`, and app at `0x20000`.
    and rejects every other option in that menu.
 2. **What this plan relies on.** XTS-AES-128 with the key in eFuses (the key
    step 3.4 burns), the HMAC slot 5 (step 3.5), `PARTITION_TABLE_OFFSET=0x10000`,
-   ROM download mode not permanently disabled (USB re-flashing), and no
+   ROM download mode neither disabled nor switched to Secure Download Mode
+   (either would block USB re-flashing and espefuse), and no
    `SECURE_BOOT_V2_ALLOW_EFUSE_RD_DIS`.
 3. **The signed set.** Every file listed in `SHA256SUMS` matches. The set is the
    four images, `flash_args` and `secure_boot_public_key.pem`.
@@ -185,15 +186,21 @@ being read-protected, so all secret keys must be burned before it.
 3.1. Dry run with your inputs:
 `node scripts/factory-lockdown.mjs --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT`
 You should see `Host checks passed` and 12 numbered steps, nine marked `IRREVERSIBLE`.
-(A build that uses Secure Download Mode adds a last 13th step, which blocks espefuse afterwards.)
 If you see `REFUSED`, the message names what is wrong with the build or key. Do not continue.
 
 3.2. Start the real run:
 `node scripts/factory-lockdown.mjs --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT --port PORT --execute`
 It prints the two keys' fingerprints and asks you to type
 `I HAVE VERIFIED OFFLINE BACKUPS OF <release> AND <backup>`. Type it only if step 2 is done.
-It then reads the eFuses. It stops if this board is not rev 3 or newer, or if
-any eFuse it needs is already used.
+It then reads the eFuses. It stops before changing anything if:
+- this board is not rev 3 or newer;
+- any eFuse it needs is already used for something else;
+- `BLOCK_KEY2` or `BLOCK_KEY3` already holds a Secure Boot digest of a
+  **different** key (`already holds a different SECURE_BOOT_DIGEST…`).
+
+A slot that already holds exactly your key's digest is skipped. After burning
+each digest, the script reads it back. If it does not match, it stops before
+flash encryption is turned on.
 
 For each step below the script shows the exact command and the phrase to type.
 For burn steps, espefuse then asks you to type `BURN`. Typing anything else
@@ -385,6 +392,9 @@ Keep the `UNIT` folder. It records every eFuse state (`efuse-*.json`).
 - **You typed the wrong phrase, or a step failed.** Nothing more was burned. Run
   the step 3.2 command again. Steps already done are skipped. Never add
   `--force-write-always` to espefuse.
+- **`already holds a different SECURE_BOOT_DIGEST…`, or `read back without the expected …`.**
+  Another key could boot this unit, or a digest did not burn correctly. Stop.
+  Do not continue with this unit. Send the `UNIT` folder for review.
 - **`REFUSED` before step 3.3.** Nothing was changed. Fix what the message says,
   such as the build options or the key, and start again.
 - **Verification (step 3.13) failed.** Do not flash. Send the `UNIT` folder for
