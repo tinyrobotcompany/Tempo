@@ -55,14 +55,23 @@ job=$(az containerapp job list --subscription "$AZURE_SUBSCRIPTION_ID" -g "$rg" 
 [[ "$job" =~ ^[a-z0-9-]+-factory$ ]] || { echo 'Expected exactly one factory job' >&2; exit 1; }
 running=$(az containerapp job execution list --subscription "$AZURE_SUBSCRIPTION_ID" -n "$job" -g "$rg" --query "length([?properties.status=='Running'])" -o tsv)
 [[ "$running" == 0 ]] || { echo 'Another factory execution is running; wait for it to finish' >&2; exit 1; }
+cleaned=0
 cleanup() {
   status=$?
+  # Idempotent: a signal during cleanup, or EXIT after a signal, must not run it twice.
+  ((cleaned)) && exit "$status"
+  cleaned=1
+  trap '' INT TERM HUP
   az containerapp job update --subscription "$AZURE_SUBSCRIPTION_ID" -n "$job" -g "$rg" -o none \
     --remove-env-vars MANUFACTURING_PUBLIC_KEY MANUFACTURING_SERIAL || status=1
   [[ $status == 0 ]] && echo 'Per-run registration values removed from the factory job.' || echo 'REGISTRATION OR CLEANUP FAILED: check the factory job has no MANUFACTURING_* variables.' >&2
-  exit $status
+  exit "$status"
 }
+# A cancelled workflow, Ctrl-C or a closed terminal still removes the per-run values.
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 az containerapp job update --subscription "$AZURE_SUBSCRIPTION_ID" -n "$job" -g "$rg" -o none \
   --set-env-vars "MANUFACTURING_PUBLIC_KEY=$(base64 <<<"$pem" | tr -d '\n')" "MANUFACTURING_SERIAL=$serial"
 execution=$(az containerapp job start --subscription "$AZURE_SUBSCRIPTION_ID" -n "$job" -g "$rg" --query name -o tsv)

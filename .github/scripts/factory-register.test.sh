@@ -56,6 +56,24 @@ for state in Failed Running; do
   if MOCK_STATE=$state bash "$run" >/dev/null 2>&1; then echo "Unexpected success: $state" >&2; exit 1; fi
   cleaned || { echo "Values not removed after $state" >&2; exit 1; }
 done
+# An interrupted run (cancelled workflow, Ctrl-C, closed terminal) still removes the
+# per-run values exactly once, and does not report success.
+set -m  # Own process group, so the background run does not inherit an ignored SIGINT.
+for signal in INT TERM HUP; do
+  : > "$CALLS"
+  MOCK_STATE=Running FACTORY_POLLS=200 FACTORY_POLL_SECONDS=0.2 bash "$run" >"$tmp/out" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do grep -q 'job execution show' "$CALLS" 2>/dev/null && break; sleep 0.1; done
+  grep -q 'job execution show' "$CALLS" || { echo "Run did not reach polling before $signal" >&2; exit 1; }
+  started=$SECONDS
+  kill -s "$signal" "$pid"
+  if wait "$pid"; then echo "Interrupted run ($signal) reported success" >&2; exit 1; fi
+  (( SECONDS - started < 10 )) || { echo "Run kept polling after $signal" >&2; exit 1; }
+  [[ $(grep -c 'remove-env-vars' "$CALLS") == 1 ]] || { echo "Cleanup after $signal ran $(grep -c 'remove-env-vars' "$CALLS") times" >&2; exit 1; }
+  grep -q 'REGISTRATION OR CLEANUP FAILED' "$tmp/out" || { echo "Interrupted run ($signal) not reported as failed: $(cat "$tmp/out")" >&2; exit 1; }
+done
+set +m
+
 # Local operator mode reads a key file and needs the explicit flag.
 local_run() { env -u GITHUB_ACTIONS -u MANUFACTURING_PUBLIC_KEY_B64 bash "$run" "$@"; }
 : > "$CALLS"

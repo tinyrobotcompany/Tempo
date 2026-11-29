@@ -193,6 +193,13 @@ function checkBuild(args, profile) {
   const signed = args.signedDir;
   const sums = path.join(signed, 'SHA256SUMS');
   if (!fs.existsSync(sums)) throw new Refused(`${sums} is missing; run scripts/secure-build.mjs build first.`);
+  // SHA256SUMS is trusted only with a valid detached RSA-PSS SHA-256 signature by the
+  // release key; otherwise anyone who can write the folder could swap any file.
+  const signature = path.join(signed, 'SHA256SUMS.sig');
+  if (!fs.existsSync(signature)) throw new Refused(`${signature} is missing; the signed set is not authenticated.`);
+  const verified = spawnSync('openssl', ['dgst', '-sha256', '-sigopt', 'rsa_padding_mode:pss',
+    '-sigopt', 'rsa_pss_saltlen:auto', '-verify', args.signingPublicKey, '-signature', signature, sums]);
+  if (verified.status !== 0) throw new Refused('SHA256SUMS.sig is not a valid signature by --signing-public-key.');
   const listed = Object.fromEntries(fs.readFileSync(sums, 'utf8').split('\n').filter(Boolean)
     .map(line => line.split('  ')).map(([hash, name]) => [name, hash]));
   if (Object.keys(listed).sort().join() !== [...SIGNED_FILES].sort().join()) {
@@ -373,8 +380,22 @@ function runDevice(command, keyLength) {
   });
 }
 
+function checkSameBoard(summary, manifest) {
+  // The backup proves nothing about a different board: compare factory MACs first.
+  const normalise = mac => String(mac ?? '').trim().split(/\s+/)[0].toLowerCase();
+  const board = normalise(summary.MAC?.value);
+  const backedUp = normalise(manifest.mac);
+  if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(backedUp)) {
+    throw new Refused('The backup manifest has no MAC; take a new backup with scripts/factory-backup.sh.');
+  }
+  if (board !== backedUp) {
+    throw new Refused(`Connected board MAC ${board || 'unknown'} is not the backed-up board ${backedUp}. Nothing was changed.`);
+  }
+}
+
 async function execute(args, steps, profile, digests) {
   let summary = readSummary(args, 'efuse-start.json');
+  if (!args.virtualEfuse) checkSameBoard(summary, args.manifest);
   checkStartState(summary, profile, digests);
   for (const [i, step] of steps.entries()) {
     const number = i + 1;
@@ -546,6 +567,7 @@ async function main(argv) {
       if (!['USB-Serial/JTAG', 'UART'].includes(manifest.usb_mode)) {
         throw new Refused('The backup did not record a USB-Serial/JTAG or UART connection; see the runbook.');
       }
+      args.manifest = manifest;
     }
     if (!args.recordDir) {
       if (args.execute) throw new Refused('--execute needs --record-dir.');

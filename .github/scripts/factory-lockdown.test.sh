@@ -86,6 +86,8 @@ const names = ['WR_DIS', 'RD_DIS', 'SPI_BOOT_CRYPT_CNT', 'SECURE_BOOT_EN', 'DIS_
   'SECURE_BOOT_KEY_REVOKE0', 'SECURE_BOOT_KEY_REVOKE1', 'SECURE_BOOT_KEY_REVOKE2'];
 const state = {};
 for (const n of names) state[n] = { raw_value: '0x0', value: 0, readable: true, writeable: true };
+// espefuse reports the factory MAC as "aa:bb:cc:dd:ee:ff (OK)".
+state.MAC = { raw_value: '0x30eda0000001', value: (process.env.MOCK_MAC ?? '30:ED:A0:00:00:01') + ' (OK)', readable: true, writeable: false };
 state.WAFER_VERSION_MAJOR = { raw_value: '0x' + Number(major).toString(16), value: Number(major), readable: true, writeable: true };
 for (let i = 0; i < 6; i++) {
   state['BLOCK_KEY' + i] = { raw_value: '0x0', value: '', readable: true, writeable: true };
@@ -102,14 +104,16 @@ openssl pkey -in "$tmp/sign.pem" -pubout -out "$tmp/sign-pub.pem"
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$tmp/id.pem" 2>/dev/null
 openssl pkey -in "$tmp/id.pem" -pubout -out "$tmp/id-pub.pem"
 openssl pkey -in "$tmp/id.pem" -pubout -out "$tmp/ec-sign-pub.pem"
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | openssl pkey -pubout > "$tmp/backup-pub.pem"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$tmp/backup.pem" 2>/dev/null
+openssl pkey -in "$tmp/backup.pem" -pubout -out "$tmp/backup-pub.pem"
 b=$tmp/build sg=$tmp/signed
 mkdir -p "$sg"
 write_build_inner() {
-  node - "$b" "$sg" "$tmp/sign-pub.pem" "$@" <<'JS'
+  node - "$b" "$sg" "$tmp/sign-pub.pem" "$tmp/sign.pem" "$@" <<'JS'
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
-const [build, signed, publicKey, ...changes] = process.argv.slice(2);
+const { execFileSync } = require('node:child_process');
+const [build, signed, publicKey, signingKey, ...changes] = process.argv.slice(2);
 // Factory-relevant lines of a #57 production sdkconfig (the gate itself is stubbed or real).
 const config = { CONFIG_IDF_TARGET: '"esp32p4"', CONFIG_SECURE_FLASH_ENCRYPTION_KEY_SOURCE_EFUSES: 'y',
   CONFIG_SECURE_FLASH_ENCRYPTION_AES128: 'y', CONFIG_PARTITION_TABLE_OFFSET: '0x10000',
@@ -117,7 +121,7 @@ const config = { CONFIG_IDF_TARGET: '"esp32p4"', CONFIG_SECURE_FLASH_ENCRYPTION_
 // Layout ab-8mb-secure-v1: a 0xD000-byte signed bootloader fits below the table at 0x10000.
 const images = { 'bootloader.bin': [0x2000, 0xD000], 'partition-table.bin': [0x10000, 0xC00],
   'ota_data_initial.bin': [0x17000, 0x2000], 'weather_station.bin': [0x20000, 0x10000] };
-let tamper = false, extra = false, key = publicKey, omit = '';
+let tamper = false, extra = false, key = publicKey, omit = '', sigKey = signingKey, noSig = false, rewrite = '';
 for (const change of changes) {
   const [name, value] = change.split('=');
   if (name === 'BOOTLOADER_SIZE') images['bootloader.bin'][1] = parseInt(value, 16);
@@ -126,6 +130,9 @@ for (const change of changes) {
   else if (name === 'EXTRA') extra = true;
   else if (name === 'RELEASE_KEY') key = value;
   else if (name === 'OMIT_SUM') omit = value;
+  else if (name === 'SIG_KEY') sigKey = value;
+  else if (name === 'NO_SIG') noSig = true;
+  else if (name === 'REWRITE') rewrite = value;
   else if (value === '') delete config[name];
   else config[name] = value;
 }
@@ -136,14 +143,27 @@ fs.copyFileSync(key, signed + '/secure_boot_public_key.pem');
 fs.writeFileSync(signed + '/flash_args', '--flash-mode dio --flash-freq 80m --flash-size 32MB\n'
   + Object.entries(images).map(([name, [offset]]) => '0x' + offset.toString(16) + ' ' + name + '\n').join('')
   + (extra ? '0x30000 storage.bin\n' : ''));
-const sums = [...Object.keys(images), 'secure_boot_public_key.pem', 'flash_args'].filter(n => n !== omit)
-  .map(n => createHash('sha256').update(fs.readFileSync(signed + '/' + n)).digest('hex') + '  ' + n + '\n');
-fs.writeFileSync(signed + '/SHA256SUMS', sums.join(''));
+const writeSums = () => fs.writeFileSync(signed + '/SHA256SUMS',
+  [...Object.keys(images), 'secure_boot_public_key.pem', 'flash_args'].filter(n => n !== omit)
+    .map(n => createHash('sha256').update(fs.readFileSync(signed + '/' + n)).digest('hex') + '  ' + n + '\n').join(''));
+writeSums();
+// Detached RSA-PSS SHA-256 signature over SHA256SUMS by the release key (#57).
+fs.rmSync(signed + '/SHA256SUMS.sig', { force: true });
+if (!noSig) {
+  execFileSync('openssl', ['dgst', '-sha256', '-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:32',
+    '-sign', sigKey, '-out', signed + '/SHA256SUMS.sig', signed + '/SHA256SUMS']);
+}
+// An attacker who can rewrite a file and SHA256SUMS, but cannot re-sign it.
+if (rewrite) {
+  fs.appendFileSync(signed + '/' + rewrite, rewrite === 'flash_args' ? '' : 'x');
+  if (rewrite === 'flash_args') fs.writeFileSync(signed + '/flash_args', fs.readFileSync(signed + '/flash_args', 'utf8').replace('0x17000', '0x18000'));
+  writeSums();
+}
 if (tamper) fs.appendFileSync(signed + '/weather_station.bin', 'x');
 JS
 }
 write_build() { write_build_inner "$@"; }
-manifest() { printf '{"verified": %s, "usb_mode": "%s"}\n' "${1:-true}" "${2:-USB-Serial/JTAG}" > "$tmp/unit/manifest.json"; }
+manifest() { printf '{"verified": %s, "usb_mode": "%s", "mac": "%s"}\n' "${1:-true}" "${2:-USB-Serial/JTAG}" "${3-30:ed:a0:00:00:01}" > "$tmp/unit/manifest.json"; }
 common=(--build-dir "$b" --signed-dir "$sg" --signing-public-key "$tmp/sign-pub.pem" --backup-signing-public-key "$tmp/backup-pub.pem")
 device=(--port /dev/cu.mock --record-dir "$tmp/unit" --execute)
 fp() { shasum -a 256 "$1" | cut -c1-16; }
@@ -188,6 +208,10 @@ refuse tampered-signed-image "$base; write_build TAMPER=1"
 refuse unsigned-extra-image "$base; write_build EXTRA=1"
 refuse unhashed-flash-args "$base; write_build OMIT_SUM=flash_args"
 refuse no-signed-set "$base; rm $sg/SHA256SUMS"
+refuse unsigned-sums "$base; write_build NO_SIG=1"
+refuse sums-signed-by-other-key "$base; write_build SIG_KEY=$tmp/backup.pem"
+refuse rewritten-partition-table "$base; write_build REWRITE=partition-table.bin"
+refuse rewritten-flash-args "$base; write_build REWRITE=flash_args"
 refuse other-release-key "$base; write_build RELEASE_KEY=$tmp/backup-pub.pem"
 refuse no-backup-key "$base; args=(\"\${args[@]:0:6}\" \"\${args[@]:8}\")"
 refuse same-backup-key "$base; args[7]=$tmp/sign-pub.pem"
@@ -216,6 +240,20 @@ for preset in DIS_DOWNLOAD_MANUAL_ENCRYPT ENABLE_SECURITY_DOWNLOAD SECURE_BOOT_K
 done
 blank_state 1; : > "$CALLS"
 if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >/dev/null 2>&1; then fail 'accepted rev 1 chip'; fi
+
+# 4a. The connected board must be the one that was backed up: its eFuse MAC must
+# equal manifest.mac, or nothing destructive runs.
+for scenario in swapped-board no-mac-in-backup; do
+  write_build; blank_state; : > "$CALLS"
+  case "$scenario" in
+    swapped-board) manifest true USB-Serial/JTAG 30:ed:a0:00:00:99 ;;
+    no-mac-in-backup) manifest true USB-Serial/JTAG '' ;;
+  esac
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted $scenario"; fi
+  grep -q 'MAC' "$tmp/out" || fail "$scenario not reported as a MAC problem: $(cat "$tmp/out")"
+  if grep -q -E 'erase|burn|write-protect|write-flash' "$CALLS"; then fail "destructive command despite $scenario"; fi
+done
+manifest
 
 # 4b. A digest slot that already holds a DIFFERENT digest is refused before any
 # irreversible step; one that holds exactly the expected digest is skipped.
