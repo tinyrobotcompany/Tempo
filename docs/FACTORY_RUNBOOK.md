@@ -61,8 +61,12 @@ encrypted `nvs_keys` at `0x1A000`, and app at `0x20000`.
    ROM download mode neither disabled nor switched to Secure Download Mode
    (either would block USB re-flashing and espefuse), and no
    `SECURE_BOOT_V2_ALLOW_EFUSE_RD_DIS`.
-3. **The signed set.** Every file listed in `SHA256SUMS` matches. The set is the
-   four images, `flash_args` and `secure_boot_public_key.pem`.
+3. **The signed set.** First, `SHA256SUMS.sig` must be a valid RSA-PSS
+   (SHA-256, salt 32) signature of `SHA256SUMS` by your `--signing-public-key`.
+   This is checked with `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify ...`,
+   never with the key copy inside the folder. Only then is every file listed
+   in `SHA256SUMS` checked. The set is the four images, `flash_args` and
+   `secure_boot_public_key.pem`.
    `--signing-public-key` must be the same key as `secure_boot_public_key.pem`,
    and the bootloader and app must verify against it.
 4. **The flash plan.** `flash_args` names exactly the four signed images, with
@@ -193,6 +197,10 @@ If you see `REFUSED`, the message names what is wrong with the build or key. Do 
 It prints the two keys' fingerprints and asks you to type
 `I HAVE VERIFIED OFFLINE BACKUPS OF <release> AND <backup>`. Type it only if step 2 is done.
 It then reads the eFuses. It stops before changing anything if:
+- the board's MAC is not the MAC recorded in `UNIT/manifest.json` by the
+  backup (`Connected board MAC ... is not the backed-up board ...`). You may
+  have plugged in a different board. Connect the right board, or back up this
+  one first.
 - this board is not rev 3 or newer;
 - any eFuse it needs is already used for something else;
 - `BLOCK_KEY2` or `BLOCK_KEY3` already holds a Secure Boot digest of a
@@ -363,6 +371,9 @@ and the device ID into `device_id`. Start it.
 6.4. You should see a green run with `Registered device <id>`. A red run that
 mentions `device_already_registered` means this key is already registered. If it
 is the same unit, that is fine.
+If the run is cancelled or interrupted, the script still removes the per-run
+values from the factory job, exactly once, and the run shows as failed. Start
+it again.
 
 (The same script can run from the Mac with `--i-am-the-operator`, but the
 workflow is the normal route.)
@@ -392,6 +403,11 @@ Keep the `UNIT` folder. It records every eFuse state (`efuse-*.json`).
 - **You typed the wrong phrase, or a step failed.** Nothing more was burned. Run
   the step 3.2 command again. Steps already done are skipped. Never add
   `--force-write-always` to espefuse.
+- **`SHA256SUMS.sig is missing` or `not a valid signature`.** The signed folder
+  may have been changed or copied incompletely. Do not continue. Ask the
+  firmware owner for a freshly signed set.
+- **`Connected board MAC ... is not the backed-up board`.** Nothing was changed.
+  Connect the board you backed up, or run section 1 for this board.
 - **`already holds a different SECURE_BOOT_DIGEST…`, or `read back without the expected …`.**
   Another key could boot this unit, or a digest did not burn correctly. Stop.
   Do not continue with this unit. Send the `UNIT` folder for review.
