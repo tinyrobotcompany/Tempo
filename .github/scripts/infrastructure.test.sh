@@ -38,6 +38,10 @@ printf gate > .github/scripts/firmware-changes.mjs
 git add . && git commit -qm gate
 check "$head" "$(git rev-parse HEAD)" true
 git reset -q --hard "$head"
+mkdir -p .github/scripts && printf gate > .github/scripts/ci-required.mjs
+git add . && git commit -qm required
+check "$head" "$(git rev-parse HEAD)" true
+git reset -q --hard "$head"
 # PR detection uses merge-base diff rather than just the final commit.
 jq -n --arg base "$base" --arg head "$head" '{pull_request:{base:{sha:$base},head:{sha:$head}}}' > "$tmp/event.json"
 : > "$tmp/output"

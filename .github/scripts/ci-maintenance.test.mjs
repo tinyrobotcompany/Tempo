@@ -177,9 +177,7 @@ describe('CodeQL policy', () => {
 
 describe('branch policy', () => {
   test('real branch check accepts dependency groups and rejects invalid names', () => {
-    const workflow = readFileSync(path.join(ROOT, '.github/workflows/pr-checks.yaml'), 'utf8');
-    const block = /        run: \|\n((?:          .*\n|\n)+)/.exec(workflow)[1];
-    const script = block.split('\n').map(line => line.slice(10)).join('\n');
+    const script = path.join(ROOT, '.github/scripts/check-branch-name.sh');
     const cases = { 'feature/ci-maintenance': true,
       'dependabot/github_actions/actions/checkout-7.0.1': true,
       'dependabot/github_actions/github-actions-123abc': true,
@@ -187,7 +185,7 @@ describe('branch policy', () => {
       'dependabot/': false, 'dependabot//bad': false,
       'bad branch': false, main: false };
     for (const [branch, expected] of Object.entries(cases)) {
-      const result = spawnSync('bash', ['-c', script], { env: { ...process.env, BRANCH: branch }, encoding: 'utf8' });
+      const result = spawnSync('bash', [script], { env: { ...process.env, BRANCH: branch }, encoding: 'utf8' });
       assert.equal(result.status === 0, expected, `${branch}\n${result.stdout}`);
     }
   });

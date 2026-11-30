@@ -5,33 +5,21 @@ on:
     branches: [main]
   pull_request:
     branches: [main, feature/secure-phone-access, feature/encrypted-identity-storage]
+    # `edited` re-validates a changed PR title; every run executes the complete gate.
+    types: [opened, edited, synchronize, reopened]
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  infrastructure-changes:
-    name: Detect Infrastructure Changes
-    runs-on: ubuntu-24.04
-    outputs:
-      infrastructure: ${{ steps.detect.outputs.infrastructure }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: detect
-        run: bash .github/scripts/infrastructure-changes.sh
-  infrastructure:
-    needs: infrastructure-changes
-    if: needs.infrastructure-changes.outputs.infrastructure == 'true'
-    uses: ./.github/workflows/infrastructure-ci.yaml
   changes:
-    name: Detect Firmware Changes
+    name: PR Rules
     runs-on: ubuntu-24.04
     outputs:
-      firmware: ${{ steps.detect.outputs.firmware }}
+      firmware: ${{ steps.firmware.outputs.firmware }}
+      infrastructure: ${{ steps.infrastructure.outputs.infrastructure }}
+      security: ${{ steps.security.outputs.security }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -40,12 +28,36 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
-      - id: detect
+      # Selection runs first, so a failed rule below still lets the selected jobs run.
+      # Release and OTA workflows call CI and run their own security audit.
+      - id: security
+        name: Select security scans
+        run: |
+          if [[ "$GITHUB_WORKFLOW" == CI ]]; then selected=true; else selected=false; fi
+          echo "security=$selected" >> "$GITHUB_OUTPUT"
+          echo "Security scans in this run: $selected"
+      - id: firmware
+        name: Detect firmware changes
         run: node .github/scripts/firmware-changes.mjs
+      - id: infrastructure
+        name: Detect infrastructure changes
+        run: bash .github/scripts/infrastructure-changes.sh
+      - name: Branch name
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: bash .github/scripts/check-branch-name.sh
+      - name: PR title (Conventional Commits)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash .github/scripts/check-pr-title.sh
+      - name: Changeset
+        run: bash .github/scripts/changeset-check.sh
   host-tests:
-    name: All Unit Tests
+    name: Unit Tests
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -53,14 +65,22 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
       - name: Install host validation tools
         run: brew install cmake actionlint python@3.14 uv
       - name: Validate release change notes
         run: python3 scripts/release.py check
+      # The same runner as the commit hook. The certificate-service lockfile pins Linux and
+      # Apple Silicon wheels only, so its tests and audit run in the Linux Security job
+      # until the service is replaced by the .NET backend.
       - name: Run complete test suite
         env:
           TEMPO_CERTIFICATES_SEPARATE_JOB: '1'
         run: bash scripts/test-all.sh
+      - name: .NET backend tests, coverage floors and package audit
+        run: bash scripts/test-backend.sh
       - name: Retain test logs and coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -74,42 +94,20 @@ jobs:
             build-host/coverage/unit.json
             build-host/coverage/browser.txt
             build-host/coverage/html/
-  certificates:
-    name: Certificate Service Tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.14'
-      - run: bash scripts/test-certificates.sh
-      - name: Audit locked service dependencies
-        run: build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 22
-      - name: .NET backend tests, coverage floors and package audit
-        run: bash scripts/test-backend.sh
-      - name: Retain backend test results and coverage
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: backend-test-${{ github.sha }}
-          retention-days: 14
-          if-no-files-found: warn
-          path: |
             build-host/backend-test/*.trx
             build-host/backend-test/**/*.cobertura.xml
+  security:
+    name: Security
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.security == 'true' }}
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/security-audit.yaml
   firmware:
     name: ESP32-P4 Build
     needs: changes
-    if: needs.changes.outputs.firmware == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.firmware == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -136,22 +134,15 @@ jobs:
           bash scripts/test-identity-real.sh
           TEMPO_CI_BUILD=1 idf.py -C firmware build
           python3 scripts/check-transport-memory.py
-  changeset:
-    name: Changeset Check
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 22
-      - run: bash .github/scripts/changeset-check.sh
+  infrastructure:
+    name: Infrastructure
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.infrastructure == 'true' }}
+    uses: ./.github/workflows/infrastructure-ci.yaml
   required:
-    name: CI Required
+    name: Required
     runs-on: ubuntu-24.04
-    needs: [changes, host-tests, firmware, changeset, certificates, infrastructure-changes, infrastructure]
+    needs: [changes, host-tests, security, firmware, infrastructure]
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -160,7 +151,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
-      - name: Require all validation jobs
+      - name: Require every selected validation job
         env:
           CHECK_RESULTS: ${{ toJSON(needs) }}
-        run: node .github/scripts/firmware-changes.mjs
+        run: node .github/scripts/ci-required.mjs
