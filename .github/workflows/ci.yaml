@@ -72,11 +72,15 @@ jobs:
         run: brew install cmake actionlint python@3.14 uv
       - name: Validate release change notes
         run: python3 scripts/release.py check
-      # The same runner as the commit hook: host suite, certificate service, .NET backend and coverage floors.
+      # The same runner as the commit hook. The certificate-service lockfile pins Linux and
+      # Apple Silicon wheels only, so its tests and audit run in the Linux Security job
+      # until the service is replaced by the .NET backend.
       - name: Run complete test suite
+        env:
+          TEMPO_CERTIFICATES_SEPARATE_JOB: '1'
         run: bash scripts/test-all.sh
-      - name: Audit locked service dependencies
-        run: build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
+      - name: .NET backend tests, coverage floors and package audit
+        run: bash scripts/test-backend.sh
       - name: Retain test logs and coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

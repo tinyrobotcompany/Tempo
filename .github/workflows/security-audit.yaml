@@ -41,15 +41,6 @@ jobs:
           cd ../..
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner .
       # Every scan below still runs and reports when an earlier one fails.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !cancelled() }}
-        with:
-          python-version: '3.14'
-      - name: Audit current advisories against locked runtime and test packages
-        if: ${{ !cancelled() }}
-        run: |
-          bash scripts/test-certificates.sh
-          build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
       # CodeQL for all four languages. No language needs a build (c-cpp uses build-mode none).
       - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         if: ${{ !cancelled() }}
@@ -87,6 +78,17 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/cpp.sarif
           category: /language:c-cpp
+      # After CodeQL, so the third-party packages installed into the checkout are never analysed.
+      # Runs the certificate-service tests (Linux wheels) and audits its locked packages.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: ${{ !cancelled() }}
+        with:
+          python-version: '3.14'
+      - name: Certificate-service tests and audit of locked runtime and test packages
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/test-certificates.sh
+          build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
       - name: Block high-severity findings
         if: ${{ !cancelled() }}
         run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"
