@@ -1,8 +1,9 @@
 // Port of tests/test_idf_security.py. scripts/check-idf-security.py is exercised as a black box
-// with a stub git on PATH; the passing case uses the real pinned parser, checked by its hash.
+// with a stub git on PATH; the passing case uses the real pinned parser from the prepared
+// test dependencies, checked by its hash.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -30,21 +31,25 @@ test('build and release share the fixed pin and preflight', () => {
   assert.ok(deps.find((dep) => dep.name === 'embed.cmake').url.includes(COMMIT));
 });
 
+// The pinned parser comes from the dependency-preparation step (tests/dependencies.json),
+// never from the network inside a unit test.
 function pinnedParser() {
   const cache = process.env.TEMPO_TEST_CACHE || path.join(ROOT, 'build-host/dependencies');
-  const file = path.join(cache, `httpd_parse-${PARSER_SHA256}.c`);
-  if (!existsSync(file)) {
-    mkdirSync(cache, { recursive: true });
-    const partial = `${file}.partial`;
-    const url = `https://raw.githubusercontent.com/espressif/esp-idf/${COMMIT}/${PARSER}`;
-    const got = spawnSync('curl', ['--fail', '--location', '--silent', '--show-error', '--retry', '3', '--max-time', '120',
-      '--proto', '=https', '--proto-redir', '=https', url, '-o', partial], { encoding: 'utf8' });
-    assert.equal(got.status, 0, got.stderr);
-    assert.equal(sha256(readFileSync(partial)), PARSER_SHA256, 'downloaded parser does not match the pinned hash');
-    renameSync(partial, file);
-  }
-  return readFileSync(file);
+  const file = path.join(cache, 'httpd_parse.c');
+  assert.ok(existsSync(file), `${file} is missing: run "python3 scripts/prepare-tests.py" (scripts/test-all.sh does this first)`);
+  const parser = readFileSync(file);
+  assert.equal(sha256(parser), PARSER_SHA256, `${file} does not match the pinned PARSER_SHA256; rerun python3 scripts/prepare-tests.py`);
+  return parser;
 }
+
+test('the pinned parser is a prepared dependency at the checked commit', () => {
+  const deps = JSON.parse(readFileSync(path.join(ROOT, 'tests/dependencies.json'), 'utf8'));
+  const parser = deps.find((dep) => dep.name === 'httpd_parse.c');
+  assert.ok(parser, 'tests/dependencies.json must list httpd_parse.c');
+  assert.equal(parser.sha256, PARSER_SHA256);
+  assert.equal(parser.url, `https://raw.githubusercontent.com/espressif/esp-idf/${COMMIT}/${PARSER}`);
+  assert.equal(parser.archive, false);
+});
 
 test('old SDK and tampered parser are rejected; the pinned SDK passes', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'tempo-idf-'));
