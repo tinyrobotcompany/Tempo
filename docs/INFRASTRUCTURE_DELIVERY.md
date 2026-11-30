@@ -30,8 +30,8 @@ renames/deletions), then calls `infrastructure-ci.yaml` for Bicep compilation an
 guard tests only when relevant files changed. Unrelated firmware/docs changes
 skip that job. The aggregate accepts a skip only when detection succeeded and
 reported no infrastructure changes; failures and unexpected skips remain blocking.
-The existing `CI Required` aggregate requires infrastructure success as well as
-all existing tests, changeset and conditional firmware-build gates. Fork PR code
+The `Required` aggregate requires infrastructure success when it is selected, as well as
+all tests, PR rules, security scans and conditional firmware-build gates. Fork PR code
 receives no Azure credentials, OIDC permission or infrastructure environment.
 Every external action is pinned by commit SHA. Normal host tests include the
 infrastructure guard tests. An infrastructure changeset is included.

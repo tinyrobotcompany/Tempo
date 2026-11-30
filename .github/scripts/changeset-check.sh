@@ -35,7 +35,7 @@ if [[ -z "${RELEASABLE_CHANGED}" ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if python3 "$SCRIPT_DIR/action-version-only.py" "$DIFF_BASE" HEAD; then
+if node "$SCRIPT_DIR/action-version-only.mjs" "$DIFF_BASE" HEAD; then
   echo "Only pinned GitHub Action versions changed; no firmware release note required."
   exit 0
 fi
@@ -55,7 +55,18 @@ fi
 if echo "$CHANGED_FILES" | grep -qx 'firmware/CMakeLists.txt' &&
    echo "$CHANGED_FILES" | grep -qx 'CHANGELOG.md' &&
    echo "$CHANGED_FILES" | grep -qE '^docs/releases/[0-9]+\.[0-9]+\.[0-9]+\.md$'; then
-  RELEASE_TAG="$(python3 -c 'import re,pathlib; print("v"+re.search(r"project\(weather_station VERSION ([0-9.]+)\)",pathlib.Path("firmware/CMakeLists.txt").read_text()).group(1))')"
+  # The first project() version in the file names the release; no match fails the check.
+  RELEASE_VERSION="$(awk '
+    match($0, /project\(weather_station VERSION [0-9.]+\)/) {
+      version = substr($0, RSTART, RLENGTH)
+      sub(/^project\(weather_station VERSION /, "", version)
+      sub(/\)$/, "", version)
+      print version
+      found = 1
+      exit
+    }
+    END { exit !found }' firmware/CMakeLists.txt)"
+  RELEASE_TAG="v${RELEASE_VERSION}"
   python3 scripts/release.py check --tag "$RELEASE_TAG"
   echo "Validated release preparation; pending notes have been consumed."
   exit 0
