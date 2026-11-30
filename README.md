@@ -46,7 +46,7 @@ python3 scripts/provision-transport-key.py
 
 Follow [development instructions](docs/DEVELOPMENT.md) for initial flashing, hardware configuration and host tests.
 
-Start `python3 scripts/watch-device.py` once in a normal Terminal from this folder to build and app-flash changes automatically. Close other serial monitors first. The watcher never flashes a failed build and refuses partition layout changes. This is USB development automation; it is not OTA. See [development instructions](docs/DEVELOPMENT.md).
+Start `node scripts/watch-device.mjs` once in a normal Terminal from this folder to build and app-flash changes automatically. Close other serial monitors first. The watcher never flashes a failed build and refuses partition layout changes. This is USB development automation; it is not OTA. See [development instructions](docs/DEVELOPMENT.md).
 
 ## Contribution checks
 
