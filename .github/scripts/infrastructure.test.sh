@@ -32,6 +32,12 @@ printf more >> README.md
 git add . && git commit -qm docs
 head=$(git rev-parse HEAD)
 check "$base" "$head" false
+# The CI aggregate gate script decides whether infrastructure validation can be skipped.
+mkdir -p .github/scripts
+printf gate > .github/scripts/firmware-changes.mjs
+git add . && git commit -qm gate
+check "$head" "$(git rev-parse HEAD)" true
+git reset -q --hard "$head"
 # PR detection uses merge-base diff rather than just the final commit.
 jq -n --arg base "$base" --arg head "$head" '{pull_request:{base:{sha:$base},head:{sha:$head}}}' > "$tmp/event.json"
 : > "$tmp/output"

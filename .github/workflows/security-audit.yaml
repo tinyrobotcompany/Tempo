@@ -93,4 +93,4 @@ jobs:
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}
-        run: python3 -c 'import json,os; assert all(j["result"] == "success" for j in json.loads(os.environ["RESULTS"]).values())'
+        run: jq -e 'type == "object" and all(.[]; .result == "success")' <<< "$RESULTS"
