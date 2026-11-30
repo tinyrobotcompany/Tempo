@@ -1,27 +1,31 @@
-"""Compile actual adapter ISR/list functions and inject the observed race window.
-No hardware scheduling or PPA is mocked as proof of device recovery; this tests
-only the lost-completion defect, on original AND patched sources.
-"""
-from pathlib import Path
-import subprocess
-import tempfile
-ROOT=Path(__file__).resolve().parents[1]
+// Compile the actual adapter ISR/list functions and inject the observed race window.
+// No hardware scheduling or PPA is mocked as proof of device recovery; this tests
+// only the lost-completion defect, on the original AND the patched sources.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
 
-def function(text,name):
-    # Skip prototypes and select the definition.
-    import re
-    match=re.search(r'^[^\n;]*\b'+name+r'\([^;]*?\)\s*\{',text,re.M)
-    assert match,name
-    start=match.start(); at=match.end(); depth=1
-    while depth:
-        if text[at]=='{': depth+=1
-        elif text[at]=='}': depth-=1
-        at+=1
-    body=text[start:at]
-    if body.startswith(name+"("): body="static bool " + body
-    return body
+const read = name => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-preamble=r'''
+/** The full definition of a C function (skipping prototypes), by brace matching. */
+function cFunction(text, name) {
+  const match = new RegExp(`^[^\\n;]*\\b${escape(name)}\\([^;]*?\\)\\s*\\{`, 'm').exec(text);
+  assert.ok(match, name);
+  let at = match.index + match[0].length;
+  for (let depth = 1; depth; at += 1) {
+    assert.ok(at < text.length, `unbalanced braces in ${name}`);
+    if (text[at] === '{') depth += 1;
+    else if (text[at] === '}') depth -= 1;
+  }
+  const body = text.slice(match.index, at);
+  return body.startsWith(`${name}(`) ? `static bool ${body}` : body;
+}
+
+const PREAMBLE = String.raw`
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -55,8 +59,9 @@ static TaskHandle_t display_bridge_v9_get_notify_task(esp_lv_adapter_display_bri
 static void vTaskNotifyGiveFromISR(int t,int*y){(void)t;(void)y;notifications++;}
 static bool display_bridge_v9_complete_double_wait_isr(esp_lv_adapter_display_bridge_v9_t*i){(void)i;return true;}
 static void xSemaphoreGiveFromISR(int s,int*y){(void)s;(void)y;}
-'''
-harness=r'''
+`;
+
+const HARNESS = String.raw`
 int main(void) {
  for(unsigned schedule=0;schedule<4;schedule++) {
   struct display_pipeline_buf elem={.buffer=(void*)1};
@@ -81,20 +86,35 @@ int main(void) {
  }
  puts(EXPECT_FIXED?"PASS: patched adapter returns buffer exactly once for every IRQ interleaving":"REPRODUCED: original adapter loses completion and strands buffer indefinitely");
 }
-'''
-manifest=(ROOT/'firmware/main/idf_component.yml').read_text()
-assert "override_path: '../vendor/esp_lvgl_adapter'" in manifest
-for fixed in [False,True]:
-    base=ROOT/'firmware/vendor/esp_lvgl_adapter'
-    common=(base/'src/display/bridge/common/display_bridge_common.c').read_text()
-    bridge=((base/'src/display/bridge/v9/lvgl_bridge_v9.c') if fixed else (ROOT/'tests/fixtures/adapter_064_completion.c')).read_text()
-    source=preamble
-    for name in ['display_bridge_pipeline_mark_buf_busy','display_bridge_pipeline_release_buf_isr','display_bridge_pipeline_take_free_buf']:
-        source+='\n'+function(common,name)
-    for name in ['display_bridge_v9_mark_frame_buf_submit','display_bridge_v9_consume_frame_buf_submit_isr','display_bridge_v9_handle_frame_buf_complete']:
-        source+='\n'+function(bridge,name)
-    with tempfile.TemporaryDirectory() as d:
-        c=Path(d)/'race.c';c.write_text(source+'\n'+harness)
-        exe=Path(d)/'race'
-        subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',f'-DEXPECT_FIXED={int(fixed)}',str(c),'-o',str(exe)],check=True)
-        subprocess.run([str(exe)],check=True)
+`;
+
+const COMMON_FUNCTIONS = ['display_bridge_pipeline_mark_buf_busy', 'display_bridge_pipeline_release_buf_isr',
+  'display_bridge_pipeline_take_free_buf'];
+const BRIDGE_FUNCTIONS = ['display_bridge_v9_mark_frame_buf_submit', 'display_bridge_v9_consume_frame_buf_submit_isr',
+  'display_bridge_v9_handle_frame_buf_complete'];
+
+test('the build uses the patched vendored adapter', () => {
+  assert.ok(read('firmware/main/idf_component.yml').includes("override_path: '../vendor/esp_lvgl_adapter'"));
+});
+
+for (const fixed of [false, true]) {
+  test(fixed ? 'patched adapter returns the buffer exactly once for every IRQ interleaving'
+    : 'original adapter reproduces the lost completion', () => {
+    const base = 'firmware/vendor/esp_lvgl_adapter/src/display/bridge';
+    const common = read(`${base}/common/display_bridge_common.c`);
+    const bridge = read(fixed ? `${base}/v9/lvgl_bridge_v9.c` : 'tests/fixtures/adapter_064_completion.c');
+    const source = [PREAMBLE, ...COMMON_FUNCTIONS.map(name => cFunction(common, name)),
+      ...BRIDGE_FUNCTIONS.map(name => cFunction(bridge, name))].join('\n');
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'tempo-display-race-'));
+    try {
+      const program = path.join(directory, 'race');
+      writeFileSync(path.join(directory, 'race.c'), `${source}\n${HARNESS}`);
+      const compiled = spawnSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', `-DEXPECT_FIXED=${Number(fixed)}`,
+        path.join(directory, 'race.c'), '-o', program], { encoding: 'utf8' });
+      assert.equal(compiled.status, 0, compiled.stderr);
+      const result = spawnSync(program, { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, fixed ? /^PASS: / : /^REPRODUCED: /);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+}
