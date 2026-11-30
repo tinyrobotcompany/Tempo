@@ -1,0 +1,13 @@
+{
+  "overall": 80,
+  "layers": {
+    "Tempo.Certificates.Domain": 95,
+    "Tempo.Certificates.Application": 90,
+    "Tempo.Certificates.Infrastructure": 75
+  },
+  "pending": [
+    "Tempo.Certificates.Domain",
+    "Tempo.Certificates.Application",
+    "Tempo.Certificates.Infrastructure"
+  ]
+}
