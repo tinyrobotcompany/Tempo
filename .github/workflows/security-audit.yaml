@@ -1,12 +1,10 @@
 name: Security Audit
+# Pull requests and pushes to main run this through CI's "Security" job;
+# release workflows call it directly; the weekly schedule catches new advisories.
 on:
   workflow_call:
   schedule:
     - cron: "23 5 * * 1"
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main, feature/secure-phone-access, feature/encrypted-identity-storage]
 permissions:
   contents: read
 concurrency:
@@ -14,16 +12,22 @@ concurrency:
   group: security-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  secret-scan:
-    name: Secret Scan
+  security:
+    name: Security
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 50
+    env:
+      # Gate the full repository on PRs as on main, including unchanged findings.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Direct CLI avoids gitleaks-action's organisation-license requirement.
+      # Secret scan. Direct CLI avoids gitleaks-action's organisation-license requirement.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: gitleaks/gitleaks
@@ -36,61 +40,53 @@ jobs:
           go build -o "$RUNNER_TEMP/gitleaks" .
           cd ../..
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner .
-  code-scanning:
-    name: CodeQL
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      # Gate the full repository on PRs as on main, including unchanged findings.
-      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
-    permissions:
-      contents: read
-      security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [javascript-typescript, python, actions, c-cpp]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        if: matrix.language != 'c-cpp'
-        with:
-          languages: ${{ matrix.language }}
-          queries: security-extended
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        if: matrix.language == 'c-cpp'
-        with:
-          languages: c-cpp
-          queries: security-extended
-          build-mode: none
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          category: /language:${{ matrix.language }}
-          output: ${{ runner.temp }}/codeql-results
-      - name: Block high-severity findings
-        run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"
-  dependencies:
-    name: Locked Dependency Audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      # Every scan below still runs and reports when an earlier one fails.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: ${{ !cancelled() }}
         with:
           python-version: '3.14'
-      - run: bash scripts/test-certificates.sh
       - name: Audit current advisories against locked runtime and test packages
-        run: build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
-  required:
-    name: Security Audit Required
-    runs-on: ubuntu-24.04
-    needs: [secret-scan, code-scanning, dependencies]
-    if: always()
-    steps:
-      - env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'type == "object" and all(.[]; .result == "success")' <<< "$RESULTS"
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/test-certificates.sh
+          build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
+      # CodeQL for all four languages. No language needs a build (c-cpp uses build-mode none).
+      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: ${{ !cancelled() }}
+        with:
+          languages: javascript-typescript, python, actions, c-cpp
+          queries: security-extended
+          build-mode: none
+      - id: analyze
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: ${{ !cancelled() }}
+        with:
+          upload: never
+          output: ${{ runner.temp }}/codeql-results
+      - name: Require one result file per language
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        run: for language in javascript python actions cpp; do test -s "$RUNNER_TEMP/codeql-results/$language.sarif"; done
+      # Each language keeps its own code-scanning category, as with the former per-language jobs.
+      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-results/javascript.sarif
+          category: /language:javascript-typescript
+      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-results/python.sarif
+          category: /language:python
+      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-results/actions.sarif
+          category: /language:actions
+      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-results/cpp.sarif
+          category: /language:c-cpp
+      - name: Block high-severity findings
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"

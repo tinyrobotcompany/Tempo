@@ -2,7 +2,6 @@
 
 [![CI](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ci.yaml)
 [![Security audit](https://github.com/tinyrobotcompany/Tempo/actions/workflows/security-audit.yaml/badge.svg?branch=main)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/security-audit.yaml)
-[![PR checks](https://github.com/tinyrobotcompany/Tempo/actions/workflows/pr-checks.yaml/badge.svg)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/pr-checks.yaml)
 [![Codex review](https://github.com/tinyrobotcompany/Tempo/actions/workflows/codex-pr-review.yaml/badge.svg)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/codex-pr-review.yaml)
 [![Required checks](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ensure-codex-ruleset.yaml/badge.svg?branch=main)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ensure-codex-ruleset.yaml)
 [![Draft release](https://github.com/tinyrobotcompany/Tempo/actions/workflows/release.yml/badge.svg)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/release.yml)

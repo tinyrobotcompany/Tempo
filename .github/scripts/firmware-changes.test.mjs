@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { affectsFirmware, gate } from './firmware-changes.mjs';
+import { affectsFirmware } from './firmware-changes.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./firmware-changes.mjs', import.meta.url));
 
@@ -20,58 +20,11 @@ test('actual ESP32 build inputs are detected and unrelated paths are not', () =>
     assert.equal(affectsFirmware(file), false, file);
 });
 
-function passingResults() {
-  const result = Object.fromEntries(['changes', 'host-tests', 'changeset', 'firmware', 'certificates']
-    .map(name => [name, { result: 'success' }]));
-  result['infrastructure-changes'] = { result: 'success', outputs: { infrastructure: 'false' } };
-  result.infrastructure = { result: 'skipped' };
-  result.changes.outputs = { firmware: 'true' };
-  return result;
-}
-
-test('only an intentional firmware skip can pass the aggregate gate', () => {
-  const result = passingResults();
-  assert.equal(gate(result), true);
-  result.firmware.result = 'skipped'; assert.equal(gate(result), false);
-  result.changes.outputs.firmware = 'false'; assert.equal(gate(result), true);
-  result.certificates.result = 'failure'; assert.equal(gate(result), false);
-  result.certificates.result = 'success';
-  result['host-tests'].result = 'skipped'; assert.equal(gate(result), false);
-  result['host-tests'].result = 'success'; result.changes.result = 'failure'; assert.equal(gate(result), false);
-});
-
-test('infrastructure validation must match its own change detection', () => {
-  const cases = [['true', 'success', true], ['false', 'skipped', true], ['true', 'skipped', false],
-    ['false', 'success', false], ['true', 'failure', false], [undefined, 'skipped', false]];
-  for (const [flag, outcome, expected] of cases) {
-    const result = passingResults();
-    result['infrastructure-changes'].outputs.infrastructure = flag;
-    result.infrastructure.result = outcome;
-    assert.equal(gate(result), expected, `${flag}/${outcome}`);
-  }
-  const failedDetection = passingResults();
-  failedDetection['infrastructure-changes'].result = 'failure';
-  assert.equal(gate(failedDetection), false);
-  const missing = passingResults();
-  delete missing.firmware;
-  assert.equal(gate(missing), false);
-});
-
 function runScript(env, cwd) {
   const clean = Object.fromEntries(Object.entries(process.env)
-    .filter(([name]) => !['CHECK_RESULTS', 'GITHUB_EVENT_PATH', 'GITHUB_SHA', 'GITHUB_OUTPUT'].includes(name)));
+    .filter(([name]) => !['GITHUB_EVENT_PATH', 'GITHUB_SHA', 'GITHUB_OUTPUT'].includes(name)));
   return spawnSync(process.execPath, [SCRIPT], { cwd, env: { ...clean, ...env }, encoding: 'utf8' });
 }
-
-test('aggregate mode exits non-zero unless every selected job succeeded', () => {
-  assert.equal(runScript({ CHECK_RESULTS: JSON.stringify(passingResults()) }).status, 0);
-  const failed = passingResults();
-  failed.changeset.result = 'cancelled';
-  const result = runScript({ CHECK_RESULTS: JSON.stringify(failed) });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Required validation did not succeed/);
-  assert.notEqual(runScript({ CHECK_RESULTS: 'not json' }).status, 0);
-});
 
 test('detection mode writes the firmware output for pull requests, pushes and first tags', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'tempo-firmware-changes-'));
