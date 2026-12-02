@@ -77,6 +77,7 @@ chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" EFUSE_STATE="$tmp/state.json" KEYS="$tmp/keys"
 
 blank_state() {
+  rm -f "$tmp/unit/key-burns.json" # a fresh chip has no burn journal
   node - "$EFUSE_STATE" "${1:-3}" "${2:-}" <<'JS'
 const fs = require('node:fs');
 const [path, major, preset] = process.argv.slice(2);
@@ -329,7 +330,28 @@ keys_finished() {
   preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false; preset_block BLOCK_KEY5 HMAC_UP 1 false
   preset_block BLOCK_KEY2 SECURE_BOOT_DIGEST0 0 false "$release_digest"
   preset_block BLOCK_KEY3 SECURE_BOOT_DIGEST1 0 false "$(digest_hex "$tmp/backup-pub.pem")"
+  journal 30:ed:a0:00:00:01 BLOCK_KEY0 BLOCK_KEY5 # as left by this script's own interrupted run
 }
+journal() { # journal MAC BLOCK... : the burn journal this script writes before each key burn
+  local mac=$1; shift
+  node -e 'const [f, mac, ...blocks] = process.argv.slice(1); require("fs").writeFileSync(f, JSON.stringify({ mac, blocks }))' \
+    "$tmp/unit/key-burns.json" "$mac" "$@"
+}
+# A flash-encryption or HMAC key this script did not burn (no journal entry for this
+# board) may be known to someone else: refuse instead of treating it as done.
+for scenario in foreign-flash-key foreign-hmac-key journal-of-other-board journal-without-this-block; do
+  blank_state
+  case "$scenario" in
+    foreign-flash-key) preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false ;;
+    foreign-hmac-key) preset_block BLOCK_KEY5 HMAC_UP 1 false ;;
+    journal-of-other-board) preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false; journal 30:ed:a0:00:00:99 BLOCK_KEY0 ;;
+    journal-without-this-block) preset_block BLOCK_KEY5 HMAC_UP 1 false; journal 30:ed:a0:00:00:01 BLOCK_KEY0 ;;
+  esac
+  : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted $scenario"; fi
+  grep -q 'this script did not burn' "$tmp/out" || fail "$scenario not reported as a foreign key: $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite $scenario"; fi
+done
 for scenario in secure-boot-on-blank-keys crypt-on-blank-keys hardening-on-blank-keys \
   secure-boot-on-before-crypt rd-dis-protected-before-secure-boot blank-key-write-protected blank-digest-write-protected; do
   blank_state

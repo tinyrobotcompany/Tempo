@@ -260,7 +260,28 @@ function blockFinished(summary, block, want, digest) {
     && (!digest || digestIn(summary, block, digest));
 }
 
-function checkStartState(summary, profile, digests) {
+// Burn journal: written to the unit's record folder just BEFORE each secret-key burn,
+// bound to the board MAC. A finished flash-encryption or HMAC key is accepted on a
+// re-run only if this script recorded burning it on this board; any other finished
+// key may be known to someone else.
+const JOURNAL = 'key-burns.json';
+const boardMac = summary => (String(summary.MAC?.value ?? '').match(/[0-9a-f]{2}(?::[0-9a-f]{2}){5}/i)?.[0] ?? '').toLowerCase();
+
+function readJournal(args, summary) {
+  const file = path.join(args.recordDir, JOURNAL);
+  if (!fs.existsSync(file)) return new Set();
+  const journal = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const mac = boardMac(summary);
+  return new Set(mac && journal.mac === mac && Array.isArray(journal.blocks) ? journal.blocks : []);
+}
+
+function recordBurn(args, summary, block) {
+  const journaled = readJournal(args, summary);
+  journaled.add(block);
+  fs.writeFileSync(path.join(args.recordDir, JOURNAL), JSON.stringify({ mac: boardMac(summary), blocks: [...journaled] }) + '\n');
+}
+
+function checkStartState(summary, profile, digests, journaled = new Set()) {
   // Every eFuse this plan writes must be blank, or already exactly what we want.
   const major = Number(raw(summary, 'WAFER_VERSION_MAJOR'));
   if (major < profile.minRevision) {
@@ -292,6 +313,9 @@ function checkStartState(summary, profile, digests) {
   for (const [block, want, digest] of keyed) {
     if (purpose(summary, block) === want && !blockFinished(summary, block, want, digest)) {
       throw new Refused(`${block} is only partly programmed (${want} without its full protection); this unit needs failed-unit review.`);
+    }
+    if (!digest && blockFinished(summary, block, want, null) && !journaled.has(block)) {
+      throw new Refused(`${block} already holds a ${want} key this script did not burn on this board; this unit needs failed-unit review.`);
     }
     // A blank block that can no longer be written would fail its burn after the erase.
     if (blockEmpty(summary, block) && !summary[block].writeable) {
@@ -453,7 +477,7 @@ function checkSameBoard(summary, manifest) {
 async function execute(args, steps, profile, digests) {
   let summary = readSummary(args, 'efuse-start.json');
   if (!args.virtualEfuse) checkSameBoard(summary, args.manifest);
-  checkStartState(summary, profile, digests);
+  checkStartState(summary, profile, digests, readJournal(args, summary));
   for (const [i, step] of steps.entries()) {
     const number = i + 1;
     if (step.done && step.done(summary)) {
@@ -474,6 +498,8 @@ async function execute(args, steps, profile, digests) {
       console.log('  eFuses match the plan.');
       continue;
     }
+    // Record the secret-key burn first, so an interrupted burn can still be resumed.
+    if (step.keyLength) recordBurn(args, summary, step.command[step.command.indexOf('burn-key') + 1]);
     const code = await runDevice(step.command, step.keyLength);
     if (code !== 0) throw new Refused(`Step ${number} failed (exit ${code}). Re-run this script; finished steps are skipped.`);
     if (step.command[0] === 'espefuse') summary = readSummary(args, `efuse-step${number}.json`);
