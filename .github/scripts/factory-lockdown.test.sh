@@ -164,7 +164,12 @@ if (tamper) fs.appendFileSync(signed + '/weather_station.bin', 'x');
 JS
 }
 write_build() { write_build_inner "$@"; }
-manifest() { printf '{"verified": %s, "usb_mode": "%s", "mac": "%s"}\n' "${1:-true}" "${2:-USB-Serial/JTAG}" "${3-30:ed:a0:00:00:01}" > "$tmp/unit/manifest.json"; }
+# A verified backup is the manifest AND the flash image it describes (sha256 must match).
+manifest() {
+  printf 'whole-flash backup image' > "$tmp/unit/flash.bin"
+  local sha=${4-$(shasum -a 256 "$tmp/unit/flash.bin" | cut -d' ' -f1)}
+  printf '{"verified": %s, "usb_mode": "%s", "mac": "%s", "sha256": "%s"}\n' "${1:-true}" "${2:-USB-Serial/JTAG}" "${3-30:ed:a0:00:00:01}" "$sha" > "$tmp/unit/manifest.json"
+}
 common=(--build-dir "$b" --signed-dir "$sg" --signing-public-key "$tmp/sign-pub.pem" --backup-signing-public-key "$tmp/backup-pub.pem")
 device=(--port /dev/cu.mock --record-dir "$tmp/unit" --execute)
 fp() { shasum -a 256 "$1" | cut -c1-16; }
@@ -222,6 +227,11 @@ refuse bad-signature "$base; export MOCK_BADSIG=weather_station.bin"
 refuse no-backup "$base; rm $tmp/unit/manifest.json"
 refuse unverified-backup "$base; manifest false"
 refuse usb-otg "$base; manifest true USB-OTG"
+# The backup image itself must still exist and match the manifest hash.
+refuse backup-image-missing "$base; rm $tmp/unit/flash.bin"
+refuse backup-image-changed "$base; printf x >> $tmp/unit/flash.bin"
+refuse backup-without-hash "$base; manifest true USB-Serial/JTAG 30:ed:a0:00:00:01 ''"
+refuse backup-malformed-hash "$base; manifest true USB-Serial/JTAG 30:ed:a0:00:00:01 nothex"
 refuse unreviewed-chip "$base; args+=(--chip esp32s3)"
 refuse no-port 'args=("${common[@]}" --record-dir "$tmp/unit" --execute)'
 # Keys reach espefuse through /dev/fd/3 (macOS fdesc semantics): any other OS is refused.
@@ -283,6 +293,30 @@ out=$(answers "${matching[@]}" | node "$run" "${common[@]}" "${device[@]}" 2>&1)
 if grep -q 'burn-key BLOCK_KEY2' "$CALLS"; then fail 'burned BLOCK_KEY2 again although it already held the expected digest'; fi
 grep -q 'release Secure Boot public-key digest into BLOCK_KEY2 (SECURE_BOOT_DIGEST0): already done' <<<"$out" || fail 'matching digest not reported as done'
 grep -q 'eFuses match the plan' <<<"$out" || fail 'matching digest run did not verify'
+
+# 4b2. A key or digest block with the right purpose but not fully protected is only
+# partly programmed: refuse before any burn instead of skipping it as done.
+preset_block() { # preset_block BLOCK PURPOSE READ_PROTECTED(0|1) WRITEABLE(true|false) [HEX]
+  node - "$EFUSE_STATE" "$@" <<'JS'
+const fs = require('node:fs');
+const [file, block, purpose, readProtected, writeable, hex] = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const index = Number(block.at(-1));
+Object.assign(state[block], { raw_value: '0x' + (hex || '0'), readable: readProtected !== '1', writeable: writeable === 'true' });
+if (readProtected === '1') state.RD_DIS.raw_value = '0x' + (parseInt(state.RD_DIS.raw_value, 16) | 1 << index).toString(16);
+state['KEY_PURPOSE_' + index].value = purpose;
+fs.writeFileSync(file, JSON.stringify(state));
+JS
+}
+release_digest=$(digest_hex "$tmp/sign-pub.pem")
+for partial in 'BLOCK_KEY0 XTS_AES_128_KEY 1 true' 'BLOCK_KEY0 XTS_AES_128_KEY 0 false' \
+  'BLOCK_KEY5 HMAC_UP 1 true' 'BLOCK_KEY5 HMAC_UP 0 false' \
+  "BLOCK_KEY2 SECURE_BOOT_DIGEST0 0 true $release_digest" "BLOCK_KEY2 SECURE_BOOT_DIGEST0 1 false $release_digest"; do
+  blank_state; preset_block $partial; : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted a partly programmed block: $partial"; fi
+  grep -q "${partial%% *} is only partly programmed" "$tmp/out" || fail "partial block not reported ($partial): $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite a partial block: $partial"; fi
+done
 
 # 4c. A digest that reads back wrong straight after burning stops before flash
 # encryption is enabled.

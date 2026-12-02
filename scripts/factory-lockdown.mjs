@@ -247,6 +247,19 @@ function readSummary(args, name) {
 const digestIn = (summary, block, digest) =>
   raw(summary, block).toString(16).padStart(64, '0') === digest.toString('hex');
 
+const readProtected = (summary, block) => Boolean((raw(summary, 'RD_DIS') >> BigInt(blockIndex(block))) & 1n);
+
+// One "finished" definition for every key step, used both to refuse a partly
+// programmed block up front and to skip a step on a re-run: the purpose, the read
+// protection (keys hidden, digests readable), write protection and, for digests,
+// the exact value. Purpose alone is never enough.
+function blockFinished(summary, block, want, digest) {
+  return purpose(summary, block) === want
+    && readProtected(summary, block) === !digest
+    && !summary[block].writeable
+    && (!digest || digestIn(summary, block, digest));
+}
+
 function checkStartState(summary, profile, digests) {
   // Every eFuse this plan writes must be blank, or already exactly what we want.
   const major = Number(raw(summary, 'WAFER_VERSION_MAJOR'));
@@ -272,12 +285,21 @@ function checkStartState(summary, profile, digests) {
       throw new Refused(`${block} already holds a different ${want}; this unit needs failed-unit review.`);
     }
   });
+  // A block with the right purpose that is not completely finished would be skipped
+  // as done while later irreversible steps run: refuse before the first burn.
+  const keyed = [[...profile.flashKey.slice(0, 2), null], [...profile.hmac.slice(0, 2), null],
+    ...profile.digests.map(([block, want], n) => [block, want, digests[n]])];
+  for (const [block, want, digest] of keyed) {
+    if (purpose(summary, block) === want && !blockFinished(summary, block, want, digest)) {
+      throw new Refused(`${block} is only partly programmed (${want} without its full protection); this unit needs failed-unit review.`);
+    }
+  }
 }
 
 function plan(args, profile, flash, digests) {
   const [feBlock, fePurpose, feLength] = profile.flashKey;
   const [hmBlock, hmPurpose, hmLength] = profile.hmac;
-  const has = (block, want) => s => purpose(s, block) === want;
+  const has = (block, want) => s => blockFinished(s, block, want, null);
   const step = (title, command, phrase, irreversible, extra = {}) =>
     ({ title, command, phrase, irreversible, device: true, ...extra });
   const steps = [
@@ -294,7 +316,7 @@ function plan(args, profile, flash, digests) {
       step(`Burn the ${['release', 'backup'][n]} Secure Boot public-key digest into ${block} (${want})`,
         espefuse(args, 'burn-key', block, path.join(args.recordDir, `secure-boot-digest${n}.bin`), want),
         `BURN ${block} ${want}`, true, {
-          done: s => purpose(s, block) === want && digestIn(s, block, digests[n]),
+          done: s => blockFinished(s, block, want, digests[n]),
           // Read back straight after the burn, before flash encryption is enabled.
           after: s => (purpose(s, block) === want && digestIn(s, block, digests[n])
             ? null : `${block} read back without the expected ${want}`),
@@ -564,6 +586,12 @@ async function main(argv) {
       const manifest = manifestPath && fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
       if (manifest.verified !== true) {
         throw new Refused('No verified backup: run scripts/factory-backup.sh first and pass --record-dir.');
+      }
+      // The flag alone is not a backup: the image it describes must still be there, unchanged.
+      const image = path.join(args.recordDir, 'flash.bin');
+      if (!/^[0-9a-f]{64}$/.test(manifest.sha256 ?? '') || !fs.existsSync(image)
+        || sha256(fs.readFileSync(image)) !== manifest.sha256) {
+        throw new Refused('The backup image flash.bin is missing or changed since it was verified. Nothing was changed.');
       }
       // Enabling Secure Boot or flash encryption turns off the ROM's USB-OTG download
       // stack. USB-Serial/JTAG and a UART bridge keep working (Secure Boot v2 guide).
