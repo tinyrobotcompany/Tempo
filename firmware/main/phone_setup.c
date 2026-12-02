@@ -231,7 +231,8 @@ static esp_err_t status_get(httpd_req_t *r)
     cJSON_AddNumberToObject(update,"start",u.window_start);cJSON_AddNumberToObject(update,"end",u.window_end);
     cJSON_AddNumberToObject(update,"lastCheck",(double)u.last_check);cJSON_AddNumberToObject(update,"nextCheck",(double)u.next_check);
     cJSON_AddBoolToObject(j,"transportConfigured",u.credential_configured);
-    portENTER_CRITICAL(&mux);bool local=local_mode==STATION_LOCAL_MODE_ON;portEXIT_CRITICAL(&mux);
+    /* Port 80 may still be open after a failed stop: keep the plain-HTTP warning until it is closed. */
+    portENTER_CRITICAL(&mux);bool local=local_mode==STATION_LOCAL_MODE_ON||http_server!=NULL;portEXIT_CRITICAL(&mux);
     cJSON_AddBoolToObject(j,"localMode",local);
     return json_reply(r,j);
 }

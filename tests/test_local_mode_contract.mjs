@@ -53,3 +53,12 @@ test('the flag is outside the settings blob',()=>{
  assert(!read('firmware/components/station_core/station_core.c').toLowerCase().includes('local_mode'));
  assert(!read('firmware/components/station_core/include/station_core.h').toLowerCase().includes('local_mode'));
 });
+
+// Local mode adds a second server (port 80) next to HTTPS; the outgoing clients need
+// the rest of the socket budget. Every build profile must keep at least 16 sockets.
+test('every firmware profile keeps the socket budget Local mode needs',()=>{
+ for(const p of ['firmware/sdkconfig.defaults','firmware/sdkconfig.production']){
+  const m=read(p).match(/^CONFIG_LWIP_MAX_SOCKETS=(\d+)$/m);
+  assert(m&&Number(m[1])>=16,p+': CONFIG_LWIP_MAX_SOCKETS must be at least 16');
+ }
+});

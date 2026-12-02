@@ -70,6 +70,8 @@ static void local_mode_tests(void)
  /* Port 80 closes before the token is replaced; no QR is shown meanwhile. */
  http_stop_fail=true;station_phone_local_mode(STATION_LOCAL_REQUEST_OFF);station_phone_maintenance();
  flags=query();assert(saved_local==STATION_LOCAL_MODE_ROTATE&&http_running&&rotations==before&&(flags&STATION_LOCAL_BUSY)&&!(flags&STATION_LOCAL_ON));
+ /* While port 80 is still open after a failed stop, phones must keep seeing the plain-HTTP warning. */
+ r=request("/api/status",NULL,old);assert(r.code==200&&strstr(r.response,"\"localMode\":true"));
  station_phone_link(&link);assert(!link.online);
  http_stop_fail=false;rotate_fail=true;station_phone_maintenance();assert(!http_running&&rotations==before+1&&saved_local==STATION_LOCAL_MODE_ROTATE);
  station_phone_link(&link);assert(!link.online);
