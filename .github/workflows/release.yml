@@ -9,6 +9,10 @@ permissions:
   contents: read
 jobs:
   validation:
+    # CI declares its Security job (skipped here); the caller must allow that permission.
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/ci.yaml
   security:
     permissions:

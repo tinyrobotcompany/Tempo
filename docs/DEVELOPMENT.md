@@ -111,7 +111,7 @@ This section supersedes earlier statements that Wi-Fi/time are absent or that th
 - Settings → Wi-Fi / time accepts a 2.4 GHz SSID and password, saves them on the device and connects via the existing C6 firmware/SDIO link. Credentials are not logged; touch coordinates are debug-only. Credentials currently reside in ordinary NVS, without encryption.
 - Automatic time uses SNTP at connection and hourly. The clock keeps running while powered and offline. After power loss there is no battery-backed time: automatic mode waits for Wi-Fi/SNTP; manual mode requires setting the time again. SNTP sets UTC; local DST conversion is independent.
 - Settings → Home location accepts latitude,longitude. An HTTPS Open-Meteo lookup with `timezone=auto` returns the IANA zone; firmware uses bundled POSIX rules for DST and caches the zone for offline use. UTC is displayed until a home zone is resolved. The lookup needs a valid clock for TLS; automatic time should therefore be enabled during initial setup. This is location-derived timezone selection, not a GPS sensor or automatic browser geolocation. iPhone geolocation remains part of the later browser control panel.
-- `scripts/generate_timezones.py` regenerates the checked-in zone rules from the host's zoneinfo data. Regenerate with updated tzdata when civil-time rules change; these rules describe current/future civil time, not historical conversion.
+- `scripts/generate-timezones.mjs` regenerates the checked-in zone rules from the host's zoneinfo data. Regenerate with updated tzdata when civil-time rules change; these rules describe current/future civil time, not historical conversion.
 - OTA delivery is still outstanding. Dual application slots, OTA metadata and trial-boot rollback checks remain in place. Add network/OTA health checks before enabling OTA delivery; do not describe USB automation as OTA.
 
 ### Automatic USB development updates
@@ -119,7 +119,7 @@ This section supersedes earlier statements that Wi-Fi/time are absent or that th
 The user has already flashed the original partition layout. Close the serial monitor (`Ctrl+]` in IDF monitor), then run once from the project directory:
 
 ```sh
-python3 scripts/watch-device.py --port /dev/cu.usbmodem5C940599581
+node scripts/watch-device.mjs --port /dev/cu.usbmodem5C940599581
 ```
 
 Keep this Terminal running while development continues. It builds immediately and after stable source changes, and app-flashes only after a successful build. Enter retries a failed build/flash; Ctrl+C stops. Logs appear in the Terminal. The first run records the existing build's partition binary in `build-host/watch-partition-table.bin`, assuming it is the layout already flashed to this device. Future partition differences are refused even after retry; deliberate partition migrations require a separate full-flash procedure. NVS is not erased by app-flash. OTA and the iPhone panel are not yet available.
@@ -129,7 +129,7 @@ Verification commands:
 ```sh
 ./scripts/test.sh
 ./scripts/test-ui.sh
-python3 tests/test_watcher.py
+node --test .github/scripts/watch-device.test.mjs
 ```
 
 Hardware acceptance still required: repeated colour changes followed immediately by navigation; save persistence after restart; keyboard show/dismiss/reopen; manual-time success and clock display; Wi-Fi connection/reconnection; cold-start SNTP; home-zone lookup and cached-zone restart; brightness/rotation. If the device freezes, collect the `settings: Save completed ... ms` output and any `UI stopped responding`/reset logs via `./scripts/idf.sh -p /dev/cu.usbmodem5C940599581 monitor` after stopping the watcher.
@@ -160,7 +160,7 @@ Supersedes manual-time UI instructions above. The user confirmed 0.2.1 flashed a
 
 New setup UI separates Wi-Fi, home city, profile and appearance. Connection requests set shared connecting state before queueing, visibly disable duplicate requests, animate a spinner and show success or a 45-second worker deadline. Slow hosted-driver initialisation can exceed that deadline before returning; the UI remains navigable and does not promise a fixed duration. Network tests exercise queue acceptance, duplicate rejection, IP acquisition and timeout. The connection indicator means DHCP/IP success, not proven internet availability.
 
-The standard bundled IANA zone.tab list supplies representative time-zone cities, coordinates and the matching existing POSIX timezone rule. Selection saves coordinates and zone together without needing online geocoding, and reports completion only after persistence. The list is searchable but not a database of every municipality or street. City centres are not sufficiently precise for reliable nearby transit discovery. The board has no GPS hardware; phone-assisted location remains pending with the phone control panel. Regenerate the city list explicitly with `python3 scripts/generate_cities.py` after tzdata updates; normal builds use the committed data. City data is public domain.
+The standard bundled IANA zone.tab list supplies representative time-zone cities, coordinates and the matching existing POSIX timezone rule. Selection saves coordinates and zone together without needing online geocoding, and reports completion only after persistence. The list is searchable but not a database of every municipality or street. City centres are not sufficiently precise for reliable nearby transit discovery. The board has no GPS hardware; phone-assisted location remains pending with the phone control panel. Regenerate the city list explicitly with `node scripts/generate-cities.mjs` after tzdata updates; normal builds use the committed data. City data is public domain.
 
 Settings schema 2 adds RGB colour, clock style and a UTF-8 name of up to 48 bytes. The new NVS `settings_v2` record is preferred; absent records migrate from six-byte schema 1. Saves also write a compatible legacy `settings` record for old-image rollback (custom colours fall back to Orange there). New profile/style fields are not shown by older firmware. Core tests cover old-format migration, new-format roundtrip, invalid unterminated names, and all city coordinates/time-zone rule references.
 
@@ -191,7 +191,7 @@ After flashing 0.2.2 the user reported no display output. Source tracing found a
 
 0.2.3 removes the forced main-task refresh and the explicit zero-brightness step. Main builds the UI under the lock, releases it to the adapter task, restores configured brightness unconditionally, logs `UI released to renderer; backlight restored to ...%`, and enters the unchanged health/rollback loop. The adapter now both waits for and receives VSYNC notifications in its own task. No changes to managed components, SDK, partitions or stored preferences are required.
 
-`python3 tests/test_startup.py` guards against synchronous rendering from main and frame-completion gating of backlight restoration. All seven application translation units pass the ESP32-P4 compiler checks. Physical boot verification is still required; this repair must not be confused with resolution of the earlier intermittent solid-blue screen.
+`node --test .github/scripts/startup.test.mjs` guards against synchronous rendering from main and frame-completion gating of backlight restoration. All seven application translation units pass the ESP32-P4 compiler checks. Physical boot verification is still required; this repair must not be confused with resolution of the earlier intermittent solid-blue screen.
 
 
 ## Firmware 0.2.4: reproduced rotated-buffer completion race
@@ -204,7 +204,7 @@ Tracing rotated DOUBLE_FULL found a lost-completion race in esp_lvgl_adapter 0.6
 
 Validation: deterministic original-fails/patched-passes race test; startup guard; six watcher tests; core and network-worker tests; target compilation of all application translation units and the complete patched v9 adapter bridge. ESP-IDF explicitly reports that it selects the local override. Full linking could not complete here because manifest re-resolution needs access to the component registry, which this session cannot reach. The user's normal build must resolve the updated lockfile; do not manually fabricate lockfile hashes.
 
-Run `python3 tests/test_display_race.py` to reproduce the evidence. Physical acceptance: flash 0.2.4, retain monitor output for at least 15 minutes (longer than the reported 2–5 minute recurrence), exercise clock/settings/colours and navigation, and confirm heartbeat and frame counts continue without `UI stopped responding`. This is a reproduced and corrected driver defect strongly matching the runtime stalls; final attribution and resolution require that device run. No claim that OTA or automatic geolocation is implemented changes with this fix.
+Run `node --test .github/scripts/display-race.test.mjs` to reproduce the evidence. Physical acceptance: flash 0.2.4, retain monitor output for at least 15 minutes (longer than the reported 2–5 minute recurrence), exercise clock/settings/colours and navigation, and confirm heartbeat and frame counts continue without `UI stopped responding`. This is a reproduced and corrected driver defect strongly matching the runtime stalls; final attribution and resolution require that device run. No claim that OTA or automatic geolocation is implemented changes with this fix.
 
 
 ## Firmware 0.3.0: weather and clock summary
@@ -313,7 +313,7 @@ Validation: `scripts/test-transport.sh` exercises trimmed captured fixtures, sto
 
 Limits: only numeric platform identifiers with verified SIRI quay mapping are supported; SNCF stop-area mapping remains outstanding. The eight platforms are selectable, not all polled simultaneously. Line metadata and actual local-line traffic endpoints still require device/live acceptance. Large traffic responses remain unavailable until a smaller provider contract or streaming implementation is added. OTA download/update remains outstanding.
 
-To build and app-flash automatically from an ordinary Terminal, close serial monitors and run `python3 scripts/watch-device.py` from the project folder. Confirm firmware 0.6.0 and check that the selected nearby platform, departure minutes, accents, clock summary, stop switching and offline/stale states behave correctly on the display.
+To build and app-flash automatically from an ordinary Terminal, close serial monitors and run `node scripts/watch-device.mjs` from the project folder. Confirm firmware 0.6.0 and check that the selected nearby platform, departure minutes, accents, clock summary, stop switching and offline/stale states behave correctly on the display.
 
 
 ## Firmware 0.6.1: PRIM TLS protocol mismatch
@@ -461,7 +461,7 @@ Apple automatic Wi-Fi password sharing is not implemented/supported by this ESP3
 
 Validation: actual captured route payload passes the production streaming HTTP path/parser, with eight branches, 47 stations and verified first/last stop order. UI tests exercise branch rendering, station selection, saved-place display, geographic-map idle redraw budget, keyboard and existing navigation. Network/phone/transport suites and ESP32-P4 translation-unit compilation pass. Rendered location, heading and schematic previews were inspected. Full device deployment and physical acceptance remain separate.
 
-Deployment pending: no watcher build/flash log appeared after releasing 0.8.7. Start `python3 scripts/watch-device.py` in the normal Terminal to build and app-flash. This includes the previously pending 0.8.6 keyboard improvements. No new hardware acceptance is claimed.
+Deployment pending: no watcher build/flash log appeared after releasing 0.8.7. Start `node scripts/watch-device.mjs` in the normal Terminal to build and app-flash. This includes the previously pending 0.8.6 keyboard improvements. No new hardware acceptance is claimed.
 
 
 ## 0.8.8 — nearby return and distant-station map loading

@@ -2,7 +2,6 @@
 
 [![CI](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ci.yaml)
 [![Security audit](https://github.com/tinyrobotcompany/Tempo/actions/workflows/security-audit.yaml/badge.svg?branch=main)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/security-audit.yaml)
-[![PR checks](https://github.com/tinyrobotcompany/Tempo/actions/workflows/pr-checks.yaml/badge.svg)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/pr-checks.yaml)
 [![Codex review](https://github.com/tinyrobotcompany/Tempo/actions/workflows/codex-pr-review.yaml/badge.svg)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/codex-pr-review.yaml)
 [![Required checks](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ensure-codex-ruleset.yaml/badge.svg?branch=main)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/ensure-codex-ruleset.yaml)
 [![Draft release](https://github.com/tinyrobotcompany/Tempo/actions/workflows/release.yml/badge.svg)](https://github.com/tinyrobotcompany/Tempo/actions/workflows/release.yml)
@@ -46,7 +45,7 @@ python3 scripts/provision-transport-key.py
 
 Follow [development instructions](docs/DEVELOPMENT.md) for initial flashing, hardware configuration and host tests.
 
-Start `python3 scripts/watch-device.py` once in a normal Terminal from this folder to build and app-flash changes automatically. Close other serial monitors first. The watcher never flashes a failed build and refuses partition layout changes. This is USB development automation; it is not OTA. See [development instructions](docs/DEVELOPMENT.md).
+Start `node scripts/watch-device.mjs` once in a normal Terminal from this folder to build and app-flash changes automatically. Close other serial monitors first. The watcher never flashes a failed build and refuses partition layout changes. This is USB development automation; it is not OTA. See [development instructions](docs/DEVELOPMENT.md).
 
 ## Contribution checks
 
