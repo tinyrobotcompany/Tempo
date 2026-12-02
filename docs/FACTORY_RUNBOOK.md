@@ -16,10 +16,10 @@ the chip: once burned they can never be un-burned.
 | Tool | What it does | Touches the board? |
 | --- | --- | --- |
 | `scripts/factory-backup.sh` | Copies the whole flash to a file and proves the copy is complete. Can restore it. | Only with `--execute`, and only after you type the confirmation for each step. |
-| `scripts/factory-lockdown.mjs` (Node.js 22+) | Checks the build, then burns the eFuses in Espressif's order and flashes the signed firmware. Also reads the identity key from a boot log. | Only with `--execute`. Each step needs its own typed phrase. espefuse then asks you to type `BURN` again. |
+| `scripts/factory-lockdown.mjs` (Node.js 22+) | Checks the build, then burns the eFuses in Espressif's order and flashes the signed firmware. Also reads the identity key from a boot log. | Burning and flashing only with `--execute`; each step needs its own typed phrase, and espefuse then asks you to type `BURN` again. `--capture-log` (step 5.1) only reads the board's serial output, without `--execute`. |
 | `scripts/factory-register.sh` | Adds the PUBLIC identity key to the cloud `DeviceRegistry`. | No. It talks to Azure only. |
 
-Without `--execute`, both device tools only print what they would do (dry run).
+Without `--execute`, both device tools only print what they would do (dry run). The one exception is `factory-lockdown.mjs --capture-log`, which reads the board's boot log and changes nothing.
 No private key is ever printed, sent over serial or saved. The flash-encryption
 and HMAC keys are made inside `factory-lockdown.mjs` and passed to espefuse
 through an inherited file descriptor (`/dev/fd/3`). They never exist as files, so there is nothing to delete.
@@ -282,8 +282,8 @@ What still works afterwards is explained in [the USB evidence below](#usb-consol
    - Unplug the USB cable and the power, wait 10 seconds and reconnect both.
      Hold the BOOT button while you press RESET, then release BOOT. Run the
      step 3.2 command again. Finished steps are skipped.
-   - If it still fails, keep the `UNIT` folder and the terminal output and
-     report it. Do not burn anything else.
+   - If it still fails, keep the `UNIT` folder, and send the review bundle
+     (section 7) with the terminal output. Do not burn anything else.
 
    Encrypted USB flashing is proved at step 4.1, and the USB serial console at
    step 5.1. Each has its own "if it fails" line below.
@@ -437,7 +437,9 @@ not in the registry, or is disabled there.
 
 ## 7. Failed-unit recovery
 
-Keep the `UNIT` folder. It records every eFuse state (`efuse-*.json`).
+Keep the `UNIT` folder private. It records every eFuse state (`efuse-*.json`), but `flash.bin` is the plaintext backup and can contain Wi-Fi and API credentials.
+
+**Review bundle.** When a step below says "send the review bundle", share only these files from `UNIT`: every `efuse-*.json`, `key-burns.json`, `manifest.json` and `flash-id.txt`, plus the terminal output. **Never share `flash.bin`** or any other copy of the backup. If a reviewer really needs the backup, that is a separate decision by the device owner, and it is sent only encrypted to that named person.
 
 - **You typed the wrong phrase, or a step failed.** Nothing more was burned. Run
   the step 3.2 command again. Steps already done are skipped. Never add
@@ -452,14 +454,14 @@ Keep the `UNIT` folder. It records every eFuse state (`efuse-*.json`).
 - **`this script did not burn`, `only partly programmed`, `blank but already
   write-protected`, `only partly set`, or `is already set but … is not`.**
   Nothing was changed. This board was programmed outside this plan. Stop and
-  send the `UNIT` folder for review.
+  send the review bundle (above).
 - **`already holds a different SECURE_BOOT_DIGEST…`, or `read back without the expected …`.**
   Another key could boot this unit, or a digest did not burn correctly. Stop.
-  Do not continue with this unit. Send the `UNIT` folder for review.
+  Do not continue with this unit. Send the review bundle (above).
 - **`REFUSED` before step 3.3.** Nothing was changed. Fix what the message says,
   such as the build options or the key, and start again.
-- **Verification (step 3.13) failed.** Do not flash. Send the `UNIT` folder for
-  review. Development mode leaves `SPI_BOOT_CRYPT_CNT` writable, but changing it
+- **Verification (step 3.13) failed.** Do not flash. Send the review bundle
+  (above). Development mode leaves `SPI_BOOT_CRYPT_CNT` writable, but changing it
   is a separate, reviewed decision. Do not try it on your own.
 - **The board does not boot after step 4.** Usually the wrong build was used. In
   Development mode you can flash again over USB: run the step 3.2 command again
