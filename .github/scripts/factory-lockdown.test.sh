@@ -318,6 +318,41 @@ for partial in 'BLOCK_KEY0 XTS_AES_128_KEY 1 true' 'BLOCK_KEY0 XTS_AES_128_KEY 0
   if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite a partial block: $partial"; fi
 done
 
+# 4b3. Only states this script can leave behind are resumable. A later irreversible
+# eFuse set without everything before it, or a blank key block that can no longer
+# be written, is refused before the erase or any burn.
+preset_fuse() { # preset_fuse NAME HEX
+  node -e 'const [f, n, v] = process.argv.slice(1), fs = require("fs"), s = JSON.parse(fs.readFileSync(f));
+    s[n].raw_value = "0x" + v; fs.writeFileSync(f, JSON.stringify(s));' "$EFUSE_STATE" "$1" "$2"
+}
+keys_finished() {
+  preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false; preset_block BLOCK_KEY5 HMAC_UP 1 false
+  preset_block BLOCK_KEY2 SECURE_BOOT_DIGEST0 0 false "$release_digest"
+  preset_block BLOCK_KEY3 SECURE_BOOT_DIGEST1 0 false "$(digest_hex "$tmp/backup-pub.pem")"
+}
+for scenario in secure-boot-on-blank-keys crypt-on-blank-keys hardening-on-blank-keys \
+  secure-boot-on-before-crypt rd-dis-protected-before-secure-boot blank-key-write-protected blank-digest-write-protected; do
+  blank_state
+  case "$scenario" in
+    secure-boot-on-blank-keys) preset_fuse SECURE_BOOT_EN 1 ;;
+    crypt-on-blank-keys) preset_fuse SPI_BOOT_CRYPT_CNT 1 ;;
+    hardening-on-blank-keys) preset_fuse DIS_PAD_JTAG 1 ;;
+    secure-boot-on-before-crypt) keys_finished; preset_fuse SECURE_BOOT_EN 1 ;;
+    rd-dis-protected-before-secure-boot) keys_finished; preset_fuse SPI_BOOT_CRYPT_CNT 1; preset_fuse WR_DIS 1 ;;
+    blank-key-write-protected) preset_block BLOCK_KEY0 USER 0 false ;;
+    blank-digest-write-protected) preset_block BLOCK_KEY3 USER 0 false ;;
+  esac
+  : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted $scenario"; fi
+  grep -q 'failed-unit review' "$tmp/out" || fail "$scenario not sent to failed-unit review: $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite $scenario"; fi
+done
+# A unit this script stopped after flash encryption (keys finished, in order) still resumes.
+blank_state; keys_finished; preset_fuse SPI_BOOT_CRYPT_CNT 1; : > "$CALLS"
+answers 'BURN HARDENING' 'BURN REVOKE UNUSED' 'BURN SECURE_BOOT_EN' 'PROTECT RD_DIS' yes 'FLASH SIGNED' \
+  | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1 || fail "in-order partial unit did not resume: $(cat "$tmp/out")"
+if grep -q -E 'erase-flash|burn-key' "$CALLS"; then fail 'resume repeated the erase or a key burn'; fi
+
 # 4c. A digest that reads back wrong straight after burning stops before flash
 # encryption is enabled.
 for block in BLOCK_KEY2 BLOCK_KEY3; do

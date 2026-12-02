@@ -293,6 +293,38 @@ function checkStartState(summary, profile, digests) {
     if (purpose(summary, block) === want && !blockFinished(summary, block, want, digest)) {
       throw new Refused(`${block} is only partly programmed (${want} without its full protection); this unit needs failed-unit review.`);
     }
+    // A blank block that can no longer be written would fail its burn after the erase.
+    if (blockEmpty(summary, block) && !summary[block].writeable) {
+      throw new Refused(`${block} is blank but already write-protected; this unit needs failed-unit review.`);
+    }
+  }
+  // The later eFuses, in plan order. Each is either untouched or exactly done, and
+  // only a gap-free prefix may be done, after all four key blocks are finished:
+  // that is the only shape an interrupted run of this script can leave behind.
+  const setting = (names, values) => {
+    const set = names.filter((name, n) => raw(summary, name) === BigInt(values[n]));
+    const clear = names.filter(name => raw(summary, name) === 0n);
+    return set.length === names.length ? 'done' : clear.length === names.length ? 'untouched' : 'partial';
+  };
+  const later = [
+    ['flash encryption (SPI_BOOT_CRYPT_CNT)', setting(['SPI_BOOT_CRYPT_CNT'], [1])],
+    ['the hardening eFuses', setting(profile.hardening.map(([name]) => name), profile.hardening.map(([, value]) => value))],
+    ['the unused-slot revocation', setting(profile.revoke, profile.revoke.map(() => 1))],
+    ['SECURE_BOOT_EN', setting(['SECURE_BOOT_EN'], [1])],
+    ['the RD_DIS write protection', raw(summary, 'WR_DIS') & 1n ? 'done' : 'untouched'],
+  ];
+  const partial = later.find(([, state]) => state === 'partial');
+  if (partial) throw new Refused(`${partial[0]} is only partly set; this unit needs failed-unit review.`);
+  const firstOpen = later.findIndex(([, state]) => state !== 'done');
+  const gap = later.find(([, state], n) => state === 'done' && firstOpen !== -1 && n > firstOpen);
+  if (gap) {
+    throw new Refused(`${gap[0]} is already set but ${later[firstOpen][0]} is not; this unit needs failed-unit review.`);
+  }
+  if (later.some(([, state]) => state === 'done')) {
+    const unfinished = keyed.find(([block, want, digest]) => !blockFinished(summary, block, want, digest));
+    if (unfinished) {
+      throw new Refused(`${later.find(([, state]) => state === 'done')[0]} is already set but ${unfinished[0]} is not finished; this unit needs failed-unit review.`);
+    }
   }
 }
 
