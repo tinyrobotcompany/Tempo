@@ -247,7 +247,41 @@ function readSummary(args, name) {
 const digestIn = (summary, block, digest) =>
   raw(summary, block).toString(16).padStart(64, '0') === digest.toString('hex');
 
-function checkStartState(summary, profile, digests) {
+const readProtected = (summary, block) => Boolean((raw(summary, 'RD_DIS') >> BigInt(blockIndex(block))) & 1n);
+
+// One "finished" definition for every key step, used both to refuse a partly
+// programmed block up front and to skip a step on a re-run: the purpose, the read
+// protection (keys hidden, digests readable), write protection and, for digests,
+// the exact value. Purpose alone is never enough.
+function blockFinished(summary, block, want, digest) {
+  return purpose(summary, block) === want
+    && readProtected(summary, block) === !digest
+    && !summary[block].writeable
+    && (!digest || digestIn(summary, block, digest));
+}
+
+// Burn journal: written to the unit's record folder just BEFORE each secret-key burn,
+// bound to the board MAC. A finished flash-encryption or HMAC key is accepted on a
+// re-run only if this script recorded burning it on this board; any other finished
+// key may be known to someone else.
+const JOURNAL = 'key-burns.json';
+const boardMac = summary => (String(summary.MAC?.value ?? '').match(/[0-9a-f]{2}(?::[0-9a-f]{2}){5}/i)?.[0] ?? '').toLowerCase();
+
+function readJournal(args, summary) {
+  const file = path.join(args.recordDir, JOURNAL);
+  if (!fs.existsSync(file)) return new Set();
+  const journal = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const mac = boardMac(summary);
+  return new Set(mac && journal.mac === mac && Array.isArray(journal.blocks) ? journal.blocks : []);
+}
+
+function recordBurn(args, summary, block) {
+  const journaled = readJournal(args, summary);
+  journaled.add(block);
+  fs.writeFileSync(path.join(args.recordDir, JOURNAL), JSON.stringify({ mac: boardMac(summary), blocks: [...journaled] }) + '\n');
+}
+
+function checkStartState(summary, profile, digests, journaled = new Set()) {
   // Every eFuse this plan writes must be blank, or already exactly what we want.
   const major = Number(raw(summary, 'WAFER_VERSION_MAJOR'));
   if (major < profile.minRevision) {
@@ -272,12 +306,56 @@ function checkStartState(summary, profile, digests) {
       throw new Refused(`${block} already holds a different ${want}; this unit needs failed-unit review.`);
     }
   });
+  // A block with the right purpose that is not completely finished would be skipped
+  // as done while later irreversible steps run: refuse before the first burn.
+  const keyed = [[...profile.flashKey.slice(0, 2), null], [...profile.hmac.slice(0, 2), null],
+    ...profile.digests.map(([block, want], n) => [block, want, digests[n]])];
+  for (const [block, want, digest] of keyed) {
+    if (purpose(summary, block) === want && !blockFinished(summary, block, want, digest)) {
+      throw new Refused(`${block} is only partly programmed (${want} without its full protection); this unit needs failed-unit review.`);
+    }
+    if (!digest && blockFinished(summary, block, want, null) && !journaled.has(block)) {
+      throw new Refused(`${block} already holds a ${want} key this script did not burn on this board; this unit needs failed-unit review.`);
+    }
+    // A blank block that can no longer be written would fail its burn after the erase.
+    if (blockEmpty(summary, block) && !summary[block].writeable) {
+      throw new Refused(`${block} is blank but already write-protected; this unit needs failed-unit review.`);
+    }
+  }
+  // The later eFuses, in plan order. Each is either untouched or exactly done, and
+  // only a gap-free prefix may be done, after all four key blocks are finished:
+  // that is the only shape an interrupted run of this script can leave behind.
+  const setting = (names, values) => {
+    const set = names.filter((name, n) => raw(summary, name) === BigInt(values[n]));
+    const clear = names.filter(name => raw(summary, name) === 0n);
+    return set.length === names.length ? 'done' : clear.length === names.length ? 'untouched' : 'partial';
+  };
+  const later = [
+    ['flash encryption (SPI_BOOT_CRYPT_CNT)', setting(['SPI_BOOT_CRYPT_CNT'], [1])],
+    ['the hardening eFuses', setting(profile.hardening.map(([name]) => name), profile.hardening.map(([, value]) => value))],
+    ['the unused-slot revocation', setting(profile.revoke, profile.revoke.map(() => 1))],
+    ['SECURE_BOOT_EN', setting(['SECURE_BOOT_EN'], [1])],
+    ['the RD_DIS write protection', raw(summary, 'WR_DIS') & 1n ? 'done' : 'untouched'],
+  ];
+  const partial = later.find(([, state]) => state === 'partial');
+  if (partial) throw new Refused(`${partial[0]} is only partly set; this unit needs failed-unit review.`);
+  const firstOpen = later.findIndex(([, state]) => state !== 'done');
+  const gap = later.find(([, state], n) => state === 'done' && firstOpen !== -1 && n > firstOpen);
+  if (gap) {
+    throw new Refused(`${gap[0]} is already set but ${later[firstOpen][0]} is not; this unit needs failed-unit review.`);
+  }
+  if (later.some(([, state]) => state === 'done')) {
+    const unfinished = keyed.find(([block, want, digest]) => !blockFinished(summary, block, want, digest));
+    if (unfinished) {
+      throw new Refused(`${later.find(([, state]) => state === 'done')[0]} is already set but ${unfinished[0]} is not finished; this unit needs failed-unit review.`);
+    }
+  }
 }
 
 function plan(args, profile, flash, digests) {
   const [feBlock, fePurpose, feLength] = profile.flashKey;
   const [hmBlock, hmPurpose, hmLength] = profile.hmac;
-  const has = (block, want) => s => purpose(s, block) === want;
+  const has = (block, want) => s => blockFinished(s, block, want, null);
   const step = (title, command, phrase, irreversible, extra = {}) =>
     ({ title, command, phrase, irreversible, device: true, ...extra });
   const steps = [
@@ -294,7 +372,7 @@ function plan(args, profile, flash, digests) {
       step(`Burn the ${['release', 'backup'][n]} Secure Boot public-key digest into ${block} (${want})`,
         espefuse(args, 'burn-key', block, path.join(args.recordDir, `secure-boot-digest${n}.bin`), want),
         `BURN ${block} ${want}`, true, {
-          done: s => purpose(s, block) === want && digestIn(s, block, digests[n]),
+          done: s => blockFinished(s, block, want, digests[n]),
           // Read back straight after the burn, before flash encryption is enabled.
           after: s => (purpose(s, block) === want && digestIn(s, block, digests[n])
             ? null : `${block} read back without the expected ${want}`),
@@ -399,7 +477,7 @@ function checkSameBoard(summary, manifest) {
 async function execute(args, steps, profile, digests) {
   let summary = readSummary(args, 'efuse-start.json');
   if (!args.virtualEfuse) checkSameBoard(summary, args.manifest);
-  checkStartState(summary, profile, digests);
+  checkStartState(summary, profile, digests, readJournal(args, summary));
   for (const [i, step] of steps.entries()) {
     const number = i + 1;
     if (step.done && step.done(summary)) {
@@ -420,6 +498,8 @@ async function execute(args, steps, profile, digests) {
       console.log('  eFuses match the plan.');
       continue;
     }
+    // Record the secret-key burn first, so an interrupted burn can still be resumed.
+    if (step.keyLength) recordBurn(args, summary, step.command[step.command.indexOf('burn-key') + 1]);
     const code = await runDevice(step.command, step.keyLength);
     if (code !== 0) throw new Refused(`Step ${number} failed (exit ${code}). Re-run this script; finished steps are skipped.`);
     if (step.command[0] === 'espefuse') summary = readSummary(args, `efuse-step${number}.json`);
@@ -564,6 +644,12 @@ async function main(argv) {
       const manifest = manifestPath && fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
       if (manifest.verified !== true) {
         throw new Refused('No verified backup: run scripts/factory-backup.sh first and pass --record-dir.');
+      }
+      // The flag alone is not a backup: the image it describes must still be there, unchanged.
+      const image = path.join(args.recordDir, 'flash.bin');
+      if (!/^[0-9a-f]{64}$/.test(manifest.sha256 ?? '') || !fs.existsSync(image)
+        || sha256(fs.readFileSync(image)) !== manifest.sha256) {
+        throw new Refused('The backup image flash.bin is missing or changed since it was verified. Nothing was changed.');
       }
       // Enabling Secure Boot or flash encryption turns off the ROM's USB-OTG download
       // stack. USB-Serial/JTAG and a UART bridge keep working (Secure Boot v2 guide).

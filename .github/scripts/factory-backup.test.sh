@@ -25,7 +25,7 @@ MOCK
 cat > "$tmp/bin/espefuse" <<'MOCK'
 #!/usr/bin/env bash
 echo "espefuse $*" >> "$CALLS"
-printf '{"SPI_BOOT_CRYPT_CNT": {"raw_value": "%s"}, "SECURE_BOOT_EN": {"raw_value": "0x0"}}' "${MOCK_CRYPT:-0x0}" > "${@: -1}"
+printf '{"SPI_BOOT_CRYPT_CNT": {"raw_value": "%s"}, "SECURE_BOOT_EN": {"raw_value": "0x0"}, "MAC": {"value": "%s (OK)"}}' "${MOCK_CRYPT:-0x0}" "${MOCK_MAC:-30:ED:A0:00:00:01}" > "${@: -1}"
 MOCK
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls"
@@ -85,6 +85,17 @@ grep -q "write-flash 0x0 $dir/flash.bin" "$CALLS"
 : > "$CALLS"
 if printf 'yes\nRESTORE FLASH\nyes\n' | MOCK_CRYPT=0x1 bash "$run" --restore "$dir" --port /dev/cu.mock --execute >/dev/null 2>&1; then echo 'Restored onto an encrypted chip' >&2; exit 1; fi
 if grep -q write-flash "$CALLS"; then echo 'Wrote to an encrypted chip' >&2; exit 1; fi
+# Restore: refuses a different board than the one that was backed up.
+: > "$CALLS"
+if printf 'yes\nRESTORE FLASH\nyes\n' | MOCK_MAC=30:ED:A0:00:00:99 bash "$run" --restore "$dir" --port /dev/cu.mock --execute >"$tmp/out" 2>&1; then echo 'Restored onto a different board' >&2; exit 1; fi
+grep -q 'MAC' "$tmp/out" || { echo "Swapped board not reported as a MAC problem: $(cat "$tmp/out")" >&2; exit 1; }
+if grep -q -E 'write-flash|verify-flash' "$CALLS"; then echo 'Wrote to a different board' >&2; exit 1; fi
+cp "$dir/manifest.json" "$tmp/manifest.keep"
+node -e 'const f = process.argv[1], m = JSON.parse(require("fs").readFileSync(f)); delete m.mac; require("fs").writeFileSync(f, JSON.stringify(m))' "$dir/manifest.json"
+: > "$CALLS"
+if printf 'yes\nRESTORE FLASH\nyes\n' | bash "$run" --restore "$dir" --port /dev/cu.mock --execute >/dev/null 2>&1; then echo 'Restored a backup without a MAC' >&2; exit 1; fi
+if grep -q -E 'write-flash|verify-flash' "$CALLS"; then echo 'Wrote a backup without a MAC' >&2; exit 1; fi
+cp "$tmp/manifest.keep" "$dir/manifest.json"
 printf x >> "$dir/flash.bin"; : > "$CALLS"
 if printf 'yes\nRESTORE FLASH\nyes\n' | bash "$run" --restore "$dir" --port /dev/cu.mock --execute >/dev/null 2>&1; then echo 'Restored a changed backup' >&2; exit 1; fi
 [[ ! -s "$CALLS" ]] || { echo 'Touched the board with a changed backup' >&2; exit 1; }

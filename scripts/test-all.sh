@@ -13,7 +13,10 @@ done
 python3 scripts/release.py check
 python3 scripts/prepare-tests.py
 source build-host/test-env.sh
-if [[ "${TEMPO_CERTIFICATES_SEPARATE_JOB:-0}" != 1 ]]; then bash scripts/test-certificates.sh; fi
+if [[ "${TEMPO_CERTIFICATES_SEPARATE_JOB:-0}" != 1 ]]; then
+  bash scripts/test-certificates.sh
+  bash scripts/test-backend.sh
+fi
 command -v uv >/dev/null || { echo 'Missing required CAD test tool: uv.' >&2; exit 1; }
 uv run --project mechanical/cad --frozen pytest mechanical/cad/tests
 bash scripts/test-coverage.sh

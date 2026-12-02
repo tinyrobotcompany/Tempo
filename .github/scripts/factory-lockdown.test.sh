@@ -77,6 +77,7 @@ chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" EFUSE_STATE="$tmp/state.json" KEYS="$tmp/keys"
 
 blank_state() {
+  rm -f "$tmp/unit/key-burns.json" # a fresh chip has no burn journal
   node - "$EFUSE_STATE" "${1:-3}" "${2:-}" <<'JS'
 const fs = require('node:fs');
 const [path, major, preset] = process.argv.slice(2);
@@ -164,7 +165,12 @@ if (tamper) fs.appendFileSync(signed + '/weather_station.bin', 'x');
 JS
 }
 write_build() { write_build_inner "$@"; }
-manifest() { printf '{"verified": %s, "usb_mode": "%s", "mac": "%s"}\n' "${1:-true}" "${2:-USB-Serial/JTAG}" "${3-30:ed:a0:00:00:01}" > "$tmp/unit/manifest.json"; }
+# A verified backup is the manifest AND the flash image it describes (sha256 must match).
+manifest() {
+  printf 'whole-flash backup image' > "$tmp/unit/flash.bin"
+  local sha=${4-$(shasum -a 256 "$tmp/unit/flash.bin" | cut -d' ' -f1)}
+  printf '{"verified": %s, "usb_mode": "%s", "mac": "%s", "sha256": "%s"}\n' "${1:-true}" "${2:-USB-Serial/JTAG}" "${3-30:ed:a0:00:00:01}" "$sha" > "$tmp/unit/manifest.json"
+}
 common=(--build-dir "$b" --signed-dir "$sg" --signing-public-key "$tmp/sign-pub.pem" --backup-signing-public-key "$tmp/backup-pub.pem")
 device=(--port /dev/cu.mock --record-dir "$tmp/unit" --execute)
 fp() { shasum -a 256 "$1" | cut -c1-16; }
@@ -222,6 +228,11 @@ refuse bad-signature "$base; export MOCK_BADSIG=weather_station.bin"
 refuse no-backup "$base; rm $tmp/unit/manifest.json"
 refuse unverified-backup "$base; manifest false"
 refuse usb-otg "$base; manifest true USB-OTG"
+# The backup image itself must still exist and match the manifest hash.
+refuse backup-image-missing "$base; rm $tmp/unit/flash.bin"
+refuse backup-image-changed "$base; printf x >> $tmp/unit/flash.bin"
+refuse backup-without-hash "$base; manifest true USB-Serial/JTAG 30:ed:a0:00:00:01 ''"
+refuse backup-malformed-hash "$base; manifest true USB-Serial/JTAG 30:ed:a0:00:00:01 nothex"
 refuse unreviewed-chip "$base; args+=(--chip esp32s3)"
 refuse no-port 'args=("${common[@]}" --record-dir "$tmp/unit" --execute)'
 # Keys reach espefuse through /dev/fd/3 (macOS fdesc semantics): any other OS is refused.
@@ -283,6 +294,86 @@ out=$(answers "${matching[@]}" | node "$run" "${common[@]}" "${device[@]}" 2>&1)
 if grep -q 'burn-key BLOCK_KEY2' "$CALLS"; then fail 'burned BLOCK_KEY2 again although it already held the expected digest'; fi
 grep -q 'release Secure Boot public-key digest into BLOCK_KEY2 (SECURE_BOOT_DIGEST0): already done' <<<"$out" || fail 'matching digest not reported as done'
 grep -q 'eFuses match the plan' <<<"$out" || fail 'matching digest run did not verify'
+
+# 4b2. A key or digest block with the right purpose but not fully protected is only
+# partly programmed: refuse before any burn instead of skipping it as done.
+preset_block() { # preset_block BLOCK PURPOSE READ_PROTECTED(0|1) WRITEABLE(true|false) [HEX]
+  node - "$EFUSE_STATE" "$@" <<'JS'
+const fs = require('node:fs');
+const [file, block, purpose, readProtected, writeable, hex] = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const index = Number(block.at(-1));
+Object.assign(state[block], { raw_value: '0x' + (hex || '0'), readable: readProtected !== '1', writeable: writeable === 'true' });
+if (readProtected === '1') state.RD_DIS.raw_value = '0x' + (parseInt(state.RD_DIS.raw_value, 16) | 1 << index).toString(16);
+state['KEY_PURPOSE_' + index].value = purpose;
+fs.writeFileSync(file, JSON.stringify(state));
+JS
+}
+release_digest=$(digest_hex "$tmp/sign-pub.pem")
+for partial in 'BLOCK_KEY0 XTS_AES_128_KEY 1 true' 'BLOCK_KEY0 XTS_AES_128_KEY 0 false' \
+  'BLOCK_KEY5 HMAC_UP 1 true' 'BLOCK_KEY5 HMAC_UP 0 false' \
+  "BLOCK_KEY2 SECURE_BOOT_DIGEST0 0 true $release_digest" "BLOCK_KEY2 SECURE_BOOT_DIGEST0 1 false $release_digest"; do
+  blank_state; preset_block $partial; : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted a partly programmed block: $partial"; fi
+  grep -q "${partial%% *} is only partly programmed" "$tmp/out" || fail "partial block not reported ($partial): $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite a partial block: $partial"; fi
+done
+
+# 4b3. Only states this script can leave behind are resumable. A later irreversible
+# eFuse set without everything before it, or a blank key block that can no longer
+# be written, is refused before the erase or any burn.
+preset_fuse() { # preset_fuse NAME HEX
+  node -e 'const [f, n, v] = process.argv.slice(1), fs = require("fs"), s = JSON.parse(fs.readFileSync(f));
+    s[n].raw_value = "0x" + v; fs.writeFileSync(f, JSON.stringify(s));' "$EFUSE_STATE" "$1" "$2"
+}
+keys_finished() {
+  preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false; preset_block BLOCK_KEY5 HMAC_UP 1 false
+  preset_block BLOCK_KEY2 SECURE_BOOT_DIGEST0 0 false "$release_digest"
+  preset_block BLOCK_KEY3 SECURE_BOOT_DIGEST1 0 false "$(digest_hex "$tmp/backup-pub.pem")"
+  journal 30:ed:a0:00:00:01 BLOCK_KEY0 BLOCK_KEY5 # as left by this script's own interrupted run
+}
+journal() { # journal MAC BLOCK... : the burn journal this script writes before each key burn
+  local mac=$1; shift
+  node -e 'const [f, mac, ...blocks] = process.argv.slice(1); require("fs").writeFileSync(f, JSON.stringify({ mac, blocks }))' \
+    "$tmp/unit/key-burns.json" "$mac" "$@"
+}
+# A flash-encryption or HMAC key this script did not burn (no journal entry for this
+# board) may be known to someone else: refuse instead of treating it as done.
+for scenario in foreign-flash-key foreign-hmac-key journal-of-other-board journal-without-this-block; do
+  blank_state
+  case "$scenario" in
+    foreign-flash-key) preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false ;;
+    foreign-hmac-key) preset_block BLOCK_KEY5 HMAC_UP 1 false ;;
+    journal-of-other-board) preset_block BLOCK_KEY0 XTS_AES_128_KEY 1 false; journal 30:ed:a0:00:00:99 BLOCK_KEY0 ;;
+    journal-without-this-block) preset_block BLOCK_KEY5 HMAC_UP 1 false; journal 30:ed:a0:00:00:01 BLOCK_KEY0 ;;
+  esac
+  : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted $scenario"; fi
+  grep -q 'this script did not burn' "$tmp/out" || fail "$scenario not reported as a foreign key: $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite $scenario"; fi
+done
+for scenario in secure-boot-on-blank-keys crypt-on-blank-keys hardening-on-blank-keys \
+  secure-boot-on-before-crypt rd-dis-protected-before-secure-boot blank-key-write-protected blank-digest-write-protected; do
+  blank_state
+  case "$scenario" in
+    secure-boot-on-blank-keys) preset_fuse SECURE_BOOT_EN 1 ;;
+    crypt-on-blank-keys) preset_fuse SPI_BOOT_CRYPT_CNT 1 ;;
+    hardening-on-blank-keys) preset_fuse DIS_PAD_JTAG 1 ;;
+    secure-boot-on-before-crypt) keys_finished; preset_fuse SECURE_BOOT_EN 1 ;;
+    rd-dis-protected-before-secure-boot) keys_finished; preset_fuse SPI_BOOT_CRYPT_CNT 1; preset_fuse WR_DIS 1 ;;
+    blank-key-write-protected) preset_block BLOCK_KEY0 USER 0 false ;;
+    blank-digest-write-protected) preset_block BLOCK_KEY3 USER 0 false ;;
+  esac
+  : > "$CALLS"
+  if answers "${all_answers[@]}" | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1; then fail "accepted $scenario"; fi
+  grep -q 'failed-unit review' "$tmp/out" || fail "$scenario not sent to failed-unit review: $(cat "$tmp/out")"
+  if grep -q -E 'burn|erase|write-protect|write-flash' "$CALLS"; then fail "destructive command despite $scenario"; fi
+done
+# A unit this script stopped after flash encryption (keys finished, in order) still resumes.
+blank_state; keys_finished; preset_fuse SPI_BOOT_CRYPT_CNT 1; : > "$CALLS"
+answers 'BURN HARDENING' 'BURN REVOKE UNUSED' 'BURN SECURE_BOOT_EN' 'PROTECT RD_DIS' yes 'FLASH SIGNED' \
+  | node "$run" "${common[@]}" "${device[@]}" >"$tmp/out" 2>&1 || fail "in-order partial unit did not resume: $(cat "$tmp/out")"
+if grep -q -E 'erase-flash|burn-key' "$CALLS"; then fail 'resume repeated the erase or a key burn'; fi
 
 # 4c. A digest that reads back wrong straight after burning stops before flash
 # encryption is enabled.

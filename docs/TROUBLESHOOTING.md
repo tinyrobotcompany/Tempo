@@ -11,12 +11,12 @@ mkdir -p build-host
 ./scripts/idf.sh -p /dev/cu.usbmodem5C940599581 monitor 2>&1 | tee build-host/device-runtime-current.log
 ```
 
-Exit the monitor with Ctrl+]. This command monitors only; it does not flash. The separate `scripts/watch-device.py` builds/flashes automatically and does not capture runtime serial logs. Stop it before monitoring so it does not contend for the port. Do not run two monitors against the same port. Raw captures can include SDK network information; keep them private and inspect before sharing.
+Exit the monitor with Ctrl+]. This command monitors only; it does not flash. The separate `scripts/watch-device.mjs` builds/flashes automatically and does not capture runtime serial logs. Stop it before monitoring so it does not contend for the port. Do not run two monitors against the same port. Raw captures can include SDK network information; keep them private and inspect before sharing.
 
 Summarize an existing capture without changing the device:
 
 ```sh
-python3 scripts/summarize-log.py build-host/device-runtime-current.log
+node scripts/summarize-log.mjs build-host/device-runtime-current.log
 ```
 
 The summary contains only recognised version/numeric health fields, failure categories and timings. It does not copy raw messages, passwords, tokens, request URLs, IP addresses or coordinates. Empty/missing observations are not interpreted as success. Keep the private original if stack traces or detailed event ordering are needed.

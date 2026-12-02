@@ -46,6 +46,14 @@ if [[ -n "$restore" ]]; then
   step yes 'Read the eFuses to check this board can still take a plaintext image' -- \
     espefuse --chip "$chip" --port "$port" summary --format json --file "$check"
   if ((execute)); then
+    # Same board only: one unit's image (Wi-Fi, API key, unit state) must never land on another.
+    node - "$check" "$manifest" <<'JS' || { echo 'The connected board MAC is not the backed-up board (or the backup has no MAC). Nothing was restored.' >&2; exit 5; }
+const fs = require('node:fs');
+const [summary, manifest] = process.argv.slice(2).map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+const normalise = mac => (String(mac ?? '').match(/[0-9a-f]{2}(?::[0-9a-f]{2}){5}/i)?.[0] ?? '').toLowerCase();
+const board = normalise(summary.MAC?.value);
+process.exit(board && board === normalise(manifest.mac) ? 0 : 1);
+JS
     node - "$check" <<'JS' || { echo 'Flash encryption or Secure Boot is on: this plaintext backup can no longer boot. See "Failed-unit recovery".' >&2; exit 4; }
 const s = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
 const on = BigInt(s.SPI_BOOT_CRYPT_CNT.raw_value) || BigInt(s.SECURE_BOOT_EN.raw_value);
