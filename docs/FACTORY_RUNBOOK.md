@@ -152,9 +152,10 @@ stick. The backup can contain Wi-Fi and API credentials, so never commit or shar
 
 **How to restore it** (only works before step 3.8 turns on flash encryption):
 `bash scripts/factory-backup.sh --restore UNIT --port PORT --execute`.
-Type `yes`, then `RESTORE FLASH`, then `yes`. The script first checks that flash
-encryption and Secure Boot are still off. It refuses to restore a backup that
-has changed since it was taken. Once step 3.8 has run, the backup can no longer
+Type `yes`, then `RESTORE FLASH`, then `yes`. The script first checks that the
+connected board's MAC is the MAC in `UNIT/manifest.json`, and that flash
+encryption and Secure Boot are still off. It refuses to restore onto a different
+board, a backup without a MAC, or a backup that has changed since it was taken. Once step 3.8 has run, the backup can no longer
 boot. It is then only a private record of the old data.
 
 ## 2. Signing keys: create the backup key, confirm both backups
@@ -222,6 +223,9 @@ It prints the two keys' fingerprints and asks you to type
 step 2 is done and both fingerprints are the ones you checked in step 3.1.
 If either differs, stop.
 It then reads the eFuses. It stops before changing anything if:
+- `UNIT/flash.bin` is missing or no longer matches the hash in
+  `UNIT/manifest.json` (`The backup image flash.bin is missing or changed`).
+  Restore the `UNIT` folder from your second copy (step 1.6), or back up again.
 - the board's MAC is not the MAC recorded in `UNIT/manifest.json` by the
   backup (`Connected board MAC ... is not the backed-up board ...`). You may
   have plugged in a different board. Connect the right board, or back up this
@@ -229,7 +233,17 @@ It then reads the eFuses. It stops before changing anything if:
 - this board is not rev 3 or newer;
 - any eFuse it needs is already used for something else;
 - `BLOCK_KEY2` or `BLOCK_KEY3` already holds a Secure Boot digest of a
-  **different** key (`already holds a different SECURE_BOOT_DIGEST…`).
+  **different** key (`already holds a different SECURE_BOOT_DIGEST…`);
+- a key block is only partly programmed, or blank but already write-protected
+  (`is only partly programmed`, `blank but already write-protected`);
+- `BLOCK_KEY0` or `BLOCK_KEY5` already holds a key this script did not burn on
+  this board (`a ... key this script did not burn`). Before each secret-key burn
+  the script writes `UNIT/key-burns.json` (board MAC and key slot); only a key
+  recorded there is treated as already done. Never edit or copy that file;
+- a later eFuse (flash encryption, hardening, revocation, `SECURE_BOOT_EN`,
+  `RD_DIS` protection) is already set while an earlier step is not finished, or
+  is only partly set. Only the state an interrupted run of this script leaves
+  behind can be resumed.
 
 A slot that already holds exactly your key's digest is skipped. After burning
 each digest, the script reads it back. If it does not match, it stops before
@@ -433,6 +447,12 @@ Keep the `UNIT` folder. It records every eFuse state (`efuse-*.json`).
   firmware owner for a freshly signed set.
 - **`Connected board MAC ... is not the backed-up board`.** Nothing was changed.
   Connect the board you backed up, or run section 1 for this board.
+- **`The backup image flash.bin is missing or changed`.** Nothing was changed.
+  Put back the `UNIT` folder from your second copy, or run section 1 again.
+- **`this script did not burn`, `only partly programmed`, `blank but already
+  write-protected`, `only partly set`, or `is already set but … is not`.**
+  Nothing was changed. This board was programmed outside this plan. Stop and
+  send the `UNIT` folder for review.
 - **`already holds a different SECURE_BOOT_DIGEST…`, or `read back without the expected …`.**
   Another key could boot this unit, or a digest did not burn correctly. Stop.
   Do not continue with this unit. Send the `UNIT` folder for review.
