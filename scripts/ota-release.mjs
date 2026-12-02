@@ -6,10 +6,11 @@ import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, rea
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { signatureBlock } from './secure-build.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TARGET = 'waveshare-p4-10.1-rev3-32mb';
-export const LAYOUT = 'ab-8mb-https-v1';
+export const LAYOUT = 'ab-8mb-secure-v1'; // Must equal secure-build.mjs LAYOUT and station_update.h.
 export const ASSETS = ['tempo.bin', 'tempo-manifest.json', 'tempo-manifest.sig', 'SHA256SUMS', 'dependencies.lock', 'release.json', 'notes.md'];
 const BUMPS = ['patch', 'minor', 'major'];
 const VERSION = /project\(weather_station VERSION (\d+\.\d+\.\d+)\)/g;
@@ -93,7 +94,7 @@ export function plan(destination, { root = ROOT } = {}) {
   }
   versionTuple(version);
   let body = `# Tempo ${version}\n\nSource: \`${head}\`\n\n` + (notes.map((note) => note.body).join('\n\n') || 'Validated firmware and dependency updates.');
-  body += '\n\n## Installation and compatibility\n\nWaveshare ESP32-P4 10.1-inch, revision 3, 32 MB flash. Existing A/B 8 MB partition layout only. Initial OTA bootstrap requires USB. Credentials and settings remain on the device.\n\nAutomated tests/build/security gates passed before publication. Physical hardware acceptance is recorded separately; CI does not claim a hardware test.\n';
+  body += '\n\n## Installation and compatibility\n\nWaveshare ESP32-P4 10.1-inch, revision 3, 32 MB flash. Locked boards (Secure Boot v2 + flash encryption) with the `ab-8mb-secure-v1` A/B 8 MB layout only. Initial lockdown and bootstrap require USB. Credentials and settings remain on the device.\n\nAutomated tests/build/security gates passed before publication. Physical hardware acceptance is recorded separately; CI does not claim a hardware test.\n';
   mkdirSync(destination, { recursive: true });
   // previous is the predecessor used for release notes, never this release's own tag.
   writeFileSync(path.join(destination, 'release.json'),
@@ -110,6 +111,9 @@ export function packageRelease(destination, image, version, key, publicKey, { ro
   if (blob.length < 1024 || blob.length > 0x800000 || blob[0] !== 0xe9) {
     throw new Error('Invalid ESP application image or OTA slot overflow');
   }
+  // Locked boards reject unsigned images; never publish one. secure-build.mjs has
+  // already verified the signature with espsecure against the signing key.
+  signatureBlock(blob);
   // ESP-IDF app descriptor is first segment data: magic + secure version + reserved,
   // then 32-byte version and 32-byte project name. Reject packaging another build.
   const field = (start) => { const bytes = blob.subarray(start, start + 32); const end = bytes.indexOf(0); return end < 0 ? bytes : bytes.subarray(0, end); };

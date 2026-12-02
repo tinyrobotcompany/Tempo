@@ -24,7 +24,8 @@ test('build and release share the fixed pin and preflight', () => {
     const text = readFileSync(path.join(ROOT, file), 'utf8');
     assert.ok(text.includes('ref: ' + COMMIT), file);
     assert.ok(text.includes('scripts/check-idf-security.py'), file);
-    assert.ok(text.indexOf('scripts/check-idf-security.py') < text.indexOf('idf.py -C firmware'), file);
+    const build = file.endsWith('ota-release.yml') ? 'scripts/secure-build.mjs compile' : 'idf.py -C firmware';
+    assert.ok(text.indexOf('scripts/check-idf-security.py') < text.indexOf(build), file);
   }
   const deps = JSON.parse(readFileSync(path.join(ROOT, 'tests/dependencies.json'), 'utf8'));
   assert.ok(deps.find((dep) => dep.name === 'embed.cmake').url.includes(COMMIT));

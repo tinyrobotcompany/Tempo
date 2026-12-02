@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as ota from '../../scripts/ota-release.mjs';
+import { crc32 } from '../../scripts/secure-build.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const WORKFLOW = readFileSync(path.join(ROOT, '.github/workflows/ota-release.yml'), 'utf8');
@@ -31,7 +33,7 @@ test('workflow fails closed without runtime', (t) => {
   assert.ok(build.includes('test -f firmware/main/credentials.c'));
   assert.ok(build.includes('test -f firmware/main/update_service.c'));
   assert.ok(build.includes('test ! -f scripts/generate_transport_config.py'));
-  assert.ok(build.indexOf('test ! -f scripts/generate_transport_config.py') < build.indexOf('idf.py -C firmware build'));
+  assert.ok(build.indexOf('test ! -f scripts/generate_transport_config.py') < build.indexOf('scripts/secure-build.mjs compile'));
   assert.ok(!build.includes('OTA_SIGNING_PRIVATE_KEY'));
   assert.ok(WORKFLOW.includes('needs: [validation, security, prerequisites]'));
   const copy = build.split('\n').map((line) => line.trim())
@@ -170,6 +172,18 @@ function appImage(version = '1.0.0') {
   binary.write('weather_station', 80, 'latin1');
   return binary;
 }
+// Shape of an RSA Secure Boot v2 signature sector (espsecure output); the real espsecure
+// round trip is covered by .github/scripts/secure-build.test.mjs.
+function signed(image) {
+  const body = Buffer.concat([image, Buffer.alloc((4096 - (image.length % 4096)) % 4096, 0xff)]);
+  const block = Buffer.alloc(1196);
+  Buffer.from([0xe7, 0x02, 0x00, 0x00]).copy(block);
+  createHash('sha256').update(body).digest().copy(block, 4);
+  const sector = Buffer.alloc(4096, 0xff);
+  block.copy(sector);
+  sector.writeUInt32LE(crc32(block), 1196);
+  return Buffer.concat([body, sector]);
+}
 function openssl(...args) {
   const result = spawnSync('openssl', args, { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
@@ -184,18 +198,21 @@ test('signed package: descriptor, hash and tampering', (t) => {
   openssl('genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', key);
   openssl('pkey', '-in', key, '-pubout', '-out', pub);
   let binary = appImage();
-  writeFileSync(image, binary);
+  writeFileSync(image, signed(binary));
   ota.packageRelease(out, image, '1.0.0', key, pub);
   const manifest = JSON.parse(readFileSync(path.join(out, 'tempo-manifest.json'), 'utf8'));
-  assert.equal(manifest.size, 1024);
+  assert.equal(manifest.size, 8192);
   assert.equal(manifest.version, '1.0.0');
+  assert.equal(manifest.layout, 'ab-8mb-secure-v1');
   assert.throws(() => ota.packageRelease(out, image, '1.0.1', key, pub), /descriptor/);
   writeFileSync(path.join(out, 'tempo-manifest.json'), '{}');
   const checked = spawnSync('openssl', ['dgst', '-sha256', '-verify', pub, '-signature', path.join(out, 'tempo-manifest.sig'), path.join(out, 'tempo-manifest.json')]);
   assert.notEqual(checked.status, 0);
   binary = Buffer.concat([binary, Buffer.from('-----BEGIN PRIVATE KEY-----\n' + 'A'.repeat(80) + '\n-----END PRIVATE KEY-----')]);
-  writeFileSync(image, binary);
+  writeFileSync(image, signed(binary));
   assert.throws(() => ota.packageRelease(out, image, '1.0.0', key, pub), /Private key/);
+  writeFileSync(image, appImage());
+  assert.throws(() => ota.packageRelease(out, image, '1.0.0', key, pub), /Secure Boot v2/);
   writeFileSync(image, 'bad');
   assert.throws(() => ota.packageRelease(out, image, '1.0.0', key, pub), /Invalid ESP application image/);
 });
@@ -211,12 +228,12 @@ test('package refuses credential markers, oversize images and a wrong signing ke
   openssl('pkey', '-in', key, '-pubout', '-out', pub);
   openssl('genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', other);
   for (const marker of ['tempo-ci-placeholder-not-a-credential', 'STATION_PRIM_API_KEY']) {
-    writeFileSync(image, Buffer.concat([appImage(), Buffer.from(marker)]));
+    writeFileSync(image, signed(Buffer.concat([appImage(), Buffer.from(marker)])));
     assert.throws(() => ota.packageRelease(out, image, '1.0.0', key, pub), /Forbidden credential/);
   }
   writeFileSync(image, Buffer.concat([appImage(), Buffer.alloc(0x800000)]));
   assert.throws(() => ota.packageRelease(out, image, '1.0.0', key, pub), /overflow/);
-  writeFileSync(image, appImage());
+  writeFileSync(image, signed(appImage()));
   assert.throws(() => ota.packageRelease(out, image, '1.0.0', other, pub), { name: 'CommandError' });
   assert.throws(() => ota.packageRelease(out, image, '1.0', key, pub), /stable version/);
 });
@@ -341,7 +358,7 @@ test('first publish, retry and corruption fail closed (publication shell, GitHub
   mkdirSync(path.join(work, '.github/scripts'), { recursive: true });
   copyFileSync(path.join(ROOT, '.github/scripts/ota-release-head.sh'), path.join(work, '.github/scripts/ota-release-head.sh'));
   mkdirSync(path.join(work, 'scripts'));
-  copyFileSync(path.join(ROOT, 'scripts/ota-release.mjs'), path.join(work, 'scripts/ota-release.mjs'));
+  for (const name of ['ota-release.mjs', 'secure-build.mjs']) copyFileSync(path.join(ROOT, 'scripts', name), path.join(work, 'scripts', name));
   git(work, 'add', '.');
   git(work, 'commit', '-qm', 'release source');
   git(work, 'push', '-q', 'origin', 'HEAD');
