@@ -42,14 +42,14 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner .
       # Every scan below still runs and reports when an earlier one fails.
       # CodeQL for all four languages. No language needs a build (c-cpp uses build-mode none).
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() }}
         with:
           languages: javascript-typescript, python, actions, c-cpp
           queries: security-extended
           build-mode: none
       - id: analyze
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() }}
         with:
           upload: never
@@ -58,22 +58,22 @@ jobs:
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         run: for language in javascript python actions cpp; do test -s "$RUNNER_TEMP/codeql-results/$language.sarif"; done
       # Each language keeps its own code-scanning category, as with the former per-language jobs.
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/javascript.sarif
           category: /language:javascript-typescript
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/python.sarif
           category: /language:python
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/actions.sarif
           category: /language:actions
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/cpp.sarif
