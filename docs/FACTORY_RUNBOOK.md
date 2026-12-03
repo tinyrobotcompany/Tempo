@@ -11,6 +11,26 @@ something else, stop and go to [Failed-unit recovery](#7-failed-unit-recovery).
 Steps marked **⚠️ IRREVERSIBLE** change eFuses. eFuses are one-time switches in
 the chip: once burned they can never be un-burned.
 
+> **Qualification gate: not yet for production units.** USB flashing and the
+> USB console after the eFuse burns (section 3) are backed by Espressif's
+> documentation only. They have not yet been confirmed on a real ESP32-P4.
+> Until one board has passed this whole runbook, every run is a
+> **qualification run**:
+>
+> - Use only a board whose loss the device owner accepts. The first
+>   qualification board is the owner's prototype.
+> - Record the run in `docs/commissioning/p4-lockdown-qualification.md`:
+>   the board (model, revision, MAC), the ESP-IDF, esptool and espefuse
+>   versions, the commands run, the terminal output, the `efuse-*.json` files
+>   and `boot.log`. Never add `flash.bin`.
+> - The run passes only if section 4 flashes (`Hash of data verified`) and
+>   section 5 captures a non-empty boot log showing Secure Boot and
+>   Development-mode flash encryption.
+>
+> Lock down production units only after a passed qualification run has been
+> recorded and reviewed. If the run fails, stop and go to section 7; do not
+> lock down another board until the failure has been reviewed.
+
 ## What the tools do
 
 | Tool | What it does | Touches the board? |
@@ -332,9 +352,10 @@ flashing keep working. The evidence:
   `!SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT`, and the production profile sets
   `SECURE_INSECURE_ALLOW_DL_MODE`.
 
-Not yet checked: the ESP32-P4 Technical Reference Manual could not be fetched.
-Treat the first real flash and console output in sections 4 and 5 as the
-hardware confirmation.
+Not yet checked: the ESP32-P4 Technical Reference Manual could not be fetched,
+and none of this has been confirmed on hardware. That is why the
+[qualification gate](#factory-runbook-lock-down-and-register-a-tempo-board)
+applies: sections 4 and 5 of a qualification run are the hardware confirmation.
 
 If any step fails or you stop, run the step 3.2 command again. Steps already
 done are detected from the eFuses and skipped.
@@ -366,15 +387,14 @@ After this, firmware with a lower secure version will never boot on this unit.
 5.1. Save the boot log: `node scripts/factory-lockdown.mjs --capture-log UNIT/boot.log --port PORT`.
 Type `yes`, then press reset within a few seconds. It records 40 seconds.
 A non-empty `UNIT/boot.log` proves that the USB serial console still works after step 7.
-**If it is empty:**
-- Press reset again and repeat the capture.
-- If it stays empty but the screen starts, the firmware is running. Report the
-  missing console, and do not burn anything else. Registration can wait.
+**If it is empty**, press reset and repeat the capture once. If it is still
+empty, stop here, even if the screen starts: go to section 7
+("The boot log stays empty"). Do not continue to 5.2.
 
 5.2. Check the log: `grep -E "secure boot|flash encryption|Flash encryption mode" UNIT/boot.log`.
 You should see lines saying Secure Boot v2 is already enabled, flash encryption
-is enabled, and `Flash encryption mode is DEVELOPMENT`. If the log is empty or
-shows `secure boot check fail` or `invalid header`, go to section 7.
+is enabled, and `Flash encryption mode is DEVELOPMENT`. If the log shows
+`secure boot check fail` or `invalid header`, go to section 7.
 
 5.3. Security summary (read-only): `esptool --chip esp32p4 --port PORT get-security-info`.
 It should show Secure Boot enabled and flash encryption enabled. Afterwards,
@@ -467,6 +487,11 @@ Keep the `UNIT` folder private. It records every eFuse state (`efuse-*.json`), b
   Development mode you can flash again over USB: run the step 3.2 command again
   with the correct signed build. Only step 12 is left to do. A plaintext or
   unsigned image will never boot on this unit.
+- **The boot log stays empty (step 5.1).** The USB console did not survive the
+  lockdown, or the board did not boot. Do not burn anything else and do not
+  register the unit. Record this as a failed qualification run and send the
+  review bundle (above). If the screen starts, the firmware is running; say so
+  in the report. Do not lock down another board until this has been reviewed.
 - **The identity is not printed.** Check that the build has
   `CONFIG_TEMPO_IDENTITY_HMAC_KEY_ID=5`, then flash the corrected build as in the
   previous item. The identity is created once and never replaced automatically.
