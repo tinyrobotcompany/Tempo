@@ -132,11 +132,11 @@ jobs:
         run: |
           test ! -f .env
           source .artifacts/esp-idf/export.sh
-          python3 scripts/check-idf-security.py "$IDF_PATH"
+          node scripts/check-idf-security.mjs "$IDF_PATH"
           bash scripts/test-phone-tls-real.sh
           bash scripts/test-identity-real.sh
           TEMPO_CI_BUILD=1 idf.py -C firmware build
-          python3 scripts/check-transport-memory.py
+          node scripts/check-transport-memory.mjs
       - name: Build and Secure Boot sign the production profile with a disposable key
         shell: bash
         run: |

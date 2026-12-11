@@ -168,7 +168,7 @@ const runChecked = (command, args) => {
 export function compileFirmware(build, { sdk = process.env.IDF_PATH, run: exec = runChecked, required = REQUIRED } = {}) {
   if (!sdk) throw new Error('IDF_PATH is not set; activate the pinned ESP-IDF environment first');
   const python = 'python3'; // The ESP-IDF environment's interpreter after export.sh.
-  exec(python, [path.join(ROOT, 'scripts/check-idf-security.py'), sdk]);
+  exec(process.execPath, [path.join(ROOT, 'scripts/check-idf-security.mjs'), sdk]);
   const dir = path.resolve(build);
   mkdirSync(dir, { recursive: true });
   const defaults = PROFILE.map((name) => path.join(FIRMWARE, name)).join(';');
