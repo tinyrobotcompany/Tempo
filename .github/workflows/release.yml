@@ -38,7 +38,7 @@ jobs:
           test "$release_commit" = "$event_commit"
           git checkout --detach "$release_commit"
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
-          python3 scripts/release.py check --tag "${GITHUB_REF_NAME#source-}"
+          node scripts/release.mjs check --tag "${GITHUB_REF_NAME#source-}"
       - name: Create source-only draft release
         env:
           GH_TOKEN: ${{ github.token }}

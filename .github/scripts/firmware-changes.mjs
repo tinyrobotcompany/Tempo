@@ -3,7 +3,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const FIRMWARE_INPUTS_OUTSIDE_FIRMWARE = new Set(['scripts/ota-release.py', 'scripts/generate_transport_config.py']);
+const FIRMWARE_INPUTS_OUTSIDE_FIRMWARE = new Set([
+  'scripts/ota-release.mjs', 'scripts/release.mjs', 'scripts/generate_transport_config.py',
+]);
 
 export function affectsFirmware(path) {
   if (path.startsWith('firmware/'))
