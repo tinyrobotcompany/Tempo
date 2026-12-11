@@ -11,7 +11,7 @@ for tool in cc cmake node python3 openssl actionlint; do
   command -v "$tool" >/dev/null || { echo "Missing required test tool: $tool (full suite requires macOS)." >&2; exit 1; }
 done
 python3 scripts/release.py check
-python3 scripts/prepare-tests.py
+node scripts/prepare-tests.mjs
 source build-host/test-env.sh
 if [[ "${TEMPO_CERTIFICATES_SEPARATE_JOB:-0}" != 1 ]]; then
   bash scripts/test-certificates.sh
