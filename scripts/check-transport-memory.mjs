@@ -37,8 +37,10 @@ export function checkSymbols(table) {
     if (!fields.some((field) => field.includes('ext_ram') && field.includes('bss'))) {
       throw new Error(`FAIL: ${name} is not in external BSS: ${line}`);
     }
+    const hex = fields.at(-2);
+    if (!/^[0-9a-f]+$/i.test(hex)) throw new Error(`FAIL: ${name} has an unreadable size: ${hex}`);
     found.add(name);
-    size += parseInt(fields.at(-2), 16);
+    size += parseInt(hex, 16);
   }
   const missing = REQUIRED.filter((name) => !found.has(name)).sort();
   if (missing.length) throw new Error(`FAIL: missing symbols: ${quoted(missing)}`);

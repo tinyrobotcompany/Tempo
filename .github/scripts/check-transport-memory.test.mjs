@@ -104,3 +104,10 @@ test('the command line takes no arguments and prints usage with exit 2', () => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Usage: node scripts\/check-transport-memory\.mjs/);
 });
+
+test('a snapshot size that is not hexadecimal fails instead of passing', () => {
+  for (const size of ['10zz', 'zz', '-10']) {
+    assert.throws(() => checkSymbols(table({ line_map: symbol('line_map', '.ext_ram.bss', size) })),
+      { message: `FAIL: line_map has an unreadable size: ${size}` });
+  }
+});
