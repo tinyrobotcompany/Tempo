@@ -38,6 +38,13 @@ done
 
 [[ -f "$env_file" && -r "$env_file" ]] || { echo "Cannot read environment file: $env_file" >&2; exit 1; }
 
+# Only LF and CRLF end a line here. Refuse any other separator (a lone CR, FF, VT, \x1c-\x1e,
+# NEL, U+2028, U+2029) so one line can never swallow the next as part of a secret value.
+if LC_ALL=C grep -qE $'[\f\v\x1c\x1d\x1e]|\r.|\xc2\x85|\xe2\x80[\xa8\xa9]' "$env_file"; then
+  echo 'Environment file uses an unsupported line separator; use LF or CRLF line endings.' >&2
+  exit 1
+fi
+
 names=()
 openai_api_key=''
 repo_admin_token=''

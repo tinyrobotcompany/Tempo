@@ -141,6 +141,20 @@ EOF
   ! grep -q sk-fail "$WORK/ghfail/out" "$WORK/ghfail/err" || fail 'a value was printed'
 }
 
+test_unusual_line_separators_are_refused_without_calling_gh() {
+  local i=0 separator
+  for separator in $'\r' $'\f' $'\v' $'\x1c' $'\x1d' $'\x1e' $'\xc2\x85' $'\xe2\x80\xa8' $'\xe2\x80\xa9'; do
+    i=$((i + 1))
+    mkdir -p "$WORK/sep$i"
+    printf 'OPENAI_API_KEY=sk-sep%sREPO_ADMIN_TOKEN=admin-sep\n' "$separator" > "$WORK/sep$i/.env"
+    run "sep$i"
+    [[ "$STATUS" == 1 ]] || fail "separator $i must be refused (status $STATUS)"
+    [[ "$ERR" == 'Environment file uses an unsupported line separator; use LF or CRLF line endings.' ]] || fail "separator $i message: $ERR"
+    [[ ! -s "$WORK/sep$i/gh.log" ]] || fail "separator $i must not call gh"
+    ! grep -q -e sk-sep -e admin-sep "$WORK/sep$i/out" "$WORK/sep$i/err" || fail "separator $i printed a value"
+  done
+}
+
 test_sends_only_named_keys_with_values_on_stdin
 test_default_env_path_and_optional_admin_token
 test_env_flag_forms_and_crlf
@@ -148,5 +162,6 @@ test_missing_or_empty_openai_key_fails_without_calling_gh
 test_duplicate_names_fail_without_calling_gh
 test_missing_file_and_bad_arguments_fail
 test_gh_failure_stops_and_fails
+test_unusual_line_separators_are_refused_without_calling_gh
 
 echo "sync-github-secrets tests passed."
