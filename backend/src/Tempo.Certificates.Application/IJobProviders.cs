@@ -25,7 +25,8 @@ public interface IIssuanceProgress
     Task RecordChallengeAsync(string value, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Charges the issuance budget immediately before finalize, which is where
+    /// Renews the job lease, then charges the issuance budget immediately before
+    /// finalize, which is where
     /// Let's Encrypt counts a certificate. Throws <see cref="IssuanceBudgetReachedException"/>
     /// if the budget is spent; the order must then not be finalized.
     /// </summary>

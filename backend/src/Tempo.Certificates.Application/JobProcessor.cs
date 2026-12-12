@@ -77,13 +77,8 @@ public sealed class JobProcessor(
     private async Task RunAsync(Lease job, long now, CancellationToken cancellationToken)
     {
         var row = await job.CheckpointAsync(null, cancellationToken).ConfigureAwait(false);
-        if (!string.IsNullOrEmpty(row.Challenge))
-        {
-            await dns.RemoveChallengeAsync(row.Hostname, row.Challenge, cancellationToken).ConfigureAwait(false);
-            row = await job.CheckpointAsync(current => current.Challenge = "", cancellationToken).ConfigureAwait(false);
-        }
 
-        // Validate durable input before charging quota or starting provider work.
+        // Validate durable input, the recorded challenge included, before any provider work or quota.
         if (!IsValid(row))
         {
             await job.CheckpointAsync(
@@ -97,6 +92,12 @@ public sealed class JobProcessor(
                 cancellationToken).ConfigureAwait(false);
             CertificateEvents.JobInvalid(logger);
             return;
+        }
+
+        if (!string.IsNullOrEmpty(row.Challenge))
+        {
+            await dns.RemoveChallengeAsync(row.Hostname, row.Challenge, cancellationToken).ConfigureAwait(false);
+            row = await job.CheckpointAsync(current => current.Challenge = "", cancellationToken).ConfigureAwait(false);
         }
 
         if (row.Attempts > MaxAttempts)
@@ -165,6 +166,11 @@ public sealed class JobProcessor(
 
     private static bool IsValid(DeviceRow row)
     {
+        if (!string.IsNullOrEmpty(row.Challenge) && !IsChallengeValue(row.Challenge))
+        {
+            return false;
+        }
+
         try
         {
             switch (row.Operation)
@@ -193,6 +199,10 @@ public sealed class JobProcessor(
             return false;
         }
     }
+
+    /// <summary>A DNS-01 value: the base64url SHA-256 key authorization, 43 characters (RFC 8555 section 8.4).</summary>
+    private static bool IsChallengeValue(string value) =>
+        value.Length == 43 && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 
     private static Task StopAsync(Lease job, string error, long retryAfter, CancellationToken cancellationToken) =>
         job.CheckpointAsync(
@@ -246,6 +256,8 @@ public sealed class JobProcessor(
                     throw new LeaseLostException();
                 }
 
+                // Each checkpoint renews the lease, so a long provider step never leaves its result unsavable.
+                row.NextAttempt = processor.Now() + LeaseSeconds;
                 change?.Invoke(row);
                 if (await processor.store.ReplaceAsync(row, cancellationToken).ConfigureAwait(false))
                 {
@@ -265,7 +277,9 @@ public sealed class JobProcessor(
 
         public async Task ChargeAsync(CancellationToken cancellationToken)
         {
-            // The fleet first: a crash between the two writes over-counts, never under-counts.
+            // Renew and verify the lease first, so finalize starts with a full lease to save the result.
+            // Then the fleet: a crash between the two charges over-counts, never under-counts.
+            await job.CheckpointAsync(null, cancellationToken).ConfigureAwait(false);
             var now = processor.Now();
             await processor.budget.ChargeFleetAsync(now, cancellationToken).ConfigureAwait(false);
             await job.CheckpointAsync(current => IssuanceBudget.ChargeDevice(current, now), cancellationToken).ConfigureAwait(false);

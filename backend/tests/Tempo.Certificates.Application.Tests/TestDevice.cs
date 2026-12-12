@@ -15,6 +15,11 @@ internal sealed class TestDevice : IDisposable
     public const long Now = 1800000000;
     public const string Suffix = "tempo.tinyrobotcompany.io";
 
+    /// <summary>Well-formed DNS-01 values (43 base64url characters).</summary>
+    public static readonly string OrphanChallenge = new('o', 43);
+
+    public static readonly string CurrentChallenge = new('c', 43);
+
     private readonly ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
     public TestDevice()
