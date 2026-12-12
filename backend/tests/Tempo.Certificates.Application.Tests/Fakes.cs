@@ -116,6 +116,44 @@ internal sealed class MemoryDeviceStore : IDeviceStateStore
         return SweepFailure is null ? Task.FromResult(0) : Task.FromException<int>(SweepFailure);
     }
 
+    public FleetIssuance Fleet { get; set; } = new("", null);
+
+    /// <summary>How many of the next fleet writes lose to another worker's write.</summary>
+    public int FleetContention { get; set; }
+
+    public async IAsyncEnumerable<DeviceRow> CandidatesAsync(long now, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        foreach (var (identifier, lane) in rows.Keys.ToList())
+        {
+            if (Read(identifier, lane) is { Enabled: true, State: "pending" or "running" } row && (row.NextAttempt ?? now + 1) <= now)
+            {
+                yield return row;
+            }
+        }
+    }
+
+    public Task<FleetIssuance> GetFleetIssuanceAsync(CancellationToken cancellationToken) => Task.FromResult(Fleet);
+
+    public Task<bool> ReplaceFleetIssuanceAsync(FleetIssuance issuance, CancellationToken cancellationToken)
+    {
+        var next = (int.Parse(Fleet.ETag ?? "0", CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
+        if (FleetContention > 0)
+        {
+            FleetContention--;
+            Fleet = Fleet with { ETag = next };
+            return Task.FromResult(false);
+        }
+
+        if (issuance.ETag != Fleet.ETag)
+        {
+            return Task.FromResult(false);
+        }
+
+        Fleet = issuance with { ETag = next };
+        return Task.FromResult(true);
+    }
+
     private DeviceRow? Read(string identifier, string lane)
     {
         if (!registry.TryGetValue(identifier, out var identity))
@@ -155,5 +193,52 @@ internal sealed class ScriptedSecretSource(params object[] script) : ISecretSour
             Exception failure => Task.FromException<string>(failure),
             var value => Task.FromResult((string)value),
         };
+    }
+}
+
+/// <summary>Port of the Python tests' <c>DNS</c> double: records every call.</summary>
+internal sealed class RecordingDns : IDnsProvider
+{
+    public List<(string Hostname, string Value)> Removed { get; } = [];
+
+    public List<(string Hostname, string Address)> Addresses { get; } = [];
+
+    public Exception? Failure { get; set; }
+
+    public Task RemoveChallengeAsync(string hostname, string value, CancellationToken cancellationToken)
+    {
+        Removed.Add((hostname, value));
+        return Task.CompletedTask;
+    }
+
+    public Task SetAddressAsync(string hostname, string address, CancellationToken cancellationToken)
+    {
+        Addresses.Add((hostname, address));
+        return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
+    }
+}
+
+/// <summary>The Python tests' inline issuers: each test scripts the order.</summary>
+internal sealed class ScriptedIssuer(Func<IIssuanceProgress, Task<IssuedCertificate>> issue) : ICertificateIssuer
+{
+    public int Orders { get; private set; }
+
+    /// <summary>An issuer the job must never reach (Python passes <c>object()</c>).</summary>
+    public static ScriptedIssuer Unreachable() =>
+        new(_ => throw new InvalidOperationException("The issuer must not be called."));
+
+    /// <summary>Records a challenge, charges the budget, then returns a chain.</summary>
+    public static ScriptedIssuer Issuing(string chain = "chain") =>
+        new(async progress =>
+        {
+            await progress.RecordChallengeAsync("current", CancellationToken.None);
+            await progress.ChargeAsync(CancellationToken.None);
+            return new IssuedCertificate(chain, TestDevice.Now + 10000, TestDevice.Now + 20000);
+        });
+
+    public Task<IssuedCertificate> IssueAsync(string hostname, string csr, IIssuanceProgress progress, CancellationToken cancellationToken)
+    {
+        Orders++;
+        return issue(progress);
     }
 }

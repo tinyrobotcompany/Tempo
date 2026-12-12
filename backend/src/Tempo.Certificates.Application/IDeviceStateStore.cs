@@ -25,4 +25,16 @@ public interface IDeviceStateStore
     /// <paramref name="now"/>, for one device or for all, and returns the count.
     /// </summary>
     Task<int> ExpireNoncesAsync(long now, string? identifier, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Enabled rows of either lane whose job is due: pending, or running with an expired lease.</summary>
+    IAsyncEnumerable<DeviceRow> CandidatesAsync(long now, CancellationToken cancellationToken);
+
+    /// <summary>The fleet issuance row (<c>PartitionKey=fleet</c>, <c>RowKey=issuance</c>); empty if not yet written.</summary>
+    Task<FleetIssuance> GetFleetIssuanceAsync(CancellationToken cancellationToken);
+
+    /// <summary>Writes the fleet issuance row if its ETag is current; false otherwise.</summary>
+    Task<bool> ReplaceFleetIssuanceAsync(FleetIssuance issuance, CancellationToken cancellationToken);
 }
+
+/// <summary>Recent fleet issuances: Unix times separated by spaces, and the row's ETag (null if not yet written).</summary>
+public sealed record FleetIssuance(string History, string? ETag);
