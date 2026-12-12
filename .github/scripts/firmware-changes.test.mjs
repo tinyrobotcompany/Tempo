@@ -12,10 +12,10 @@ const SCRIPT = fileURLToPath(new URL('./firmware-changes.mjs', import.meta.url))
 test('actual ESP32 build inputs are detected and unrelated paths are not', () => {
   for (const file of ['firmware/main/main.c', 'firmware/sdkconfig.defaults', 'firmware/CMakeLists.txt',
     'firmware/main/web/app.js', 'firmware/partitions.csv', 'firmware/dependencies.lock',
-    'scripts/ota-release.py', 'scripts/generate_transport_config.py'])
+    'scripts/ota-release.mjs', 'scripts/release.mjs', 'scripts/generate_transport_config.py'])
     assert.equal(affectsFirmware(file), true, file);
   for (const file of ['README.md', 'docs/BOM.md', 'tests/test_core.c', '.github/workflows/ci.yaml',
-    '.changeset/fix.md', 'firmware/README.md', 'firmware/build.log', 'firmware/build/app.bin',
+    '.changeset/fix.md', 'scripts/ota-release.sh', 'firmware/README.md', 'firmware/build.log', 'firmware/build/app.bin',
     'firmware/managed_components/lvgl/lvgl.c'])
     assert.equal(affectsFirmware(file), false, file);
 });

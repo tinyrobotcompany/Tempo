@@ -56,7 +56,7 @@ jobs:
         run: bash .github/scripts/changeset-check.sh
   host-tests:
     name: Unit Tests
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -71,7 +71,7 @@ jobs:
       - name: Install host validation tools
         run: brew install cmake actionlint python@3.14 uv
       - name: Validate release change notes
-        run: python3 scripts/release.py check
+        run: node scripts/release.mjs check
       # The same runner as the commit hook. The certificate-service lockfile pins Linux and
       # Apple Silicon wheels only, so its tests and audit run in the Linux Security job
       # until the service is replaced by the .NET backend.

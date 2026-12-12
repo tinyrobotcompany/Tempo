@@ -1,0 +1,4 @@
+---
+"tempo": patch
+---
+Repository tooling: the source-release tool is now `node scripts/release.mjs` (subcommands `check`, `check --tag vX.Y.Z` and `prepare`, with the same messages and exit codes: 0 success, 1 release error, 2 usage error), and the CI secret helper is now `bash scripts/sync-github-secrets.sh --env /absolute/path/to/.env`. Both replace their Python versions; run the new commands instead. The secret helper still sends only `OPENAI_API_KEY` and, if set, `REPO_ADMIN_TOKEN` through `gh secret set`, and never prints a value. A side-by-side run of the old and new release tool on identical inputs produced identical files, output and exit codes. The firmware change detector now watches `scripts/ota-release.mjs` and `scripts/release.mjs` instead of the removed Python OTA script. No firmware change.

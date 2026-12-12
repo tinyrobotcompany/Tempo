@@ -37,7 +37,8 @@ function espsecureBin() {
   const python = path.join(venv, 'bin/python');
   if (!existsSync(path.join(venv, 'ready'))) {
     rmSync(venv, { recursive: true, force: true });
-    sh('python3', ['-m', 'venv', venv]);
+    // Espressif's hash lock has wheels up to CPython 3.14; CI installs python@3.14 for this.
+    sh('python3.14', ['-m', 'venv', venv]);
     const options = ['-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-cache-dir',
       '--require-hashes', '--no-deps', '--only-binary=:all:'];
     const lines = readFileSync(LOCK, 'utf8').split('\n');

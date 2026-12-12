@@ -67,7 +67,7 @@ if echo "$CHANGED_FILES" | grep -qx 'firmware/CMakeLists.txt' &&
     }
     END { exit !found }' firmware/CMakeLists.txt)"
   RELEASE_TAG="v${RELEASE_VERSION}"
-  python3 scripts/release.py check --tag "$RELEASE_TAG"
+  node scripts/release.mjs check --tag "$RELEASE_TAG"
   echo "Validated release preparation; pending notes have been consumed."
   exit 0
 fi
