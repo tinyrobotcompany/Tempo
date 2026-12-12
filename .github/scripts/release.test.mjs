@@ -223,7 +223,8 @@ test('command line: file errors exit 1', (t) => {
 
 test('command line: usage errors exit 2 and help exits 0', (t) => {
   const root = project(t);
-  for (const args of [[], ['publish'], ['prepare', '--tag', 'v1.0.0'], ['check', '--tag'],
+  for (const args of [[], ['publish'], ['prepare', '--tag', 'v1.0.0'], ['prepare', '--tag='], ['prepare', '--tag', ''],
+    ['check', '--tag'],
     ['check', '--unknown'], ['check', 'prepare']]) {
     const result = cli(root, ...args);
     assert.equal(result.status, 2, args.join(' '));

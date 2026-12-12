@@ -166,7 +166,7 @@ function parseArguments(argv) {
     }
   }
   if (action === undefined) throw new UsageError('the following arguments are required: action');
-  if (tag && action !== 'check') throw new UsageError('--tag is only valid with check');
+  if (tag !== undefined && action !== 'check') throw new UsageError('--tag is only valid with check');
   return { action, tag };
 }
 
