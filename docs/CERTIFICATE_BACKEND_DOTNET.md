@@ -154,17 +154,26 @@ Table, Key Vault and Blob storage. Without jobs, the options are:
      DNS-credential object; or the backup name and dry-run flag.
    - The route is never served on the enroll custom domain: it checks the
      `Host` header.
-5. The function, before any other I/O, fails closed unless:
-   - **the approval token verifies**: its signature against GitHub's published
-     keys (`https://token.actions.githubusercontent.com/.well-known/jwks`,
-     cached), `iss` is that URL, `aud` is the route's audience, `exp` and `nbf`
-     are valid, and `repository_id`, `repository_owner_id`, `environment` and
-     `ref` (`refs/heads/main`) match the configured values for that route;
-   - **it is used once**: its `jti` is inserted into `DeviceState`
-     (`PartitionKey=operator-approval`, expiring with the token). An existing
-     row is a replay and is rejected;
-   - the data-plane token's unverified `aud`, `tid` and `oid` claims match the
-     configured principal for that route.
+5. The function fails closed at the first check that fails, in this order:
+   1. **Authorization: the approval token verifies.** Its signature checks
+      against GitHub's published keys
+      (`https://token.actions.githubusercontent.com/.well-known/jwks`, cached),
+      `iss` is that URL, `aud` is the route's audience, `exp` and `nbf` are
+      valid, and `repository_id`, `repository_owner_id`, `environment` and
+      `ref` (`refs/heads/main`) match the configured values for that route.
+      This is the only authorization decision the app makes.
+   2. **Prefilter only, not authorization:** the data-plane token's unverified
+      `aud`, `tid` and `oid` claims match the configured principal. This
+      only rejects obvious mistakes early and with a clear message.
+   3. **Positive Azure validation, read-only:** one read with the data-plane
+      token on the route's own target (query one row of `DeviceRegistry`, list
+      the backups container, or read the CA secret's properties) must
+      succeed. Azure checks the token's signature and role here; a forged or
+      wrong token fails with no side effect.
+   4. **Single use:** only now is the approval token's `jti` inserted into
+      `DeviceState` (`PartitionKey=operator-approval`, expiring with the
+      token). An existing row is a replay and is rejected, so a forged
+      data-plane token can never consume an approval.
 
    Then it:
    - runs the step through the private network using
@@ -241,7 +250,8 @@ PR 10's template guard test fails if, in the compiled template:
 - an app's `AzureWebJobsStorage__clientId` is not one of its own identities,
   or `device-api` is assigned `worker` or `backup`;
 - the `backup` assignment lacks the condition denying blob read and delete, or
-  the backups container's immutability period is shorter than its retention.
+  the backups container's immutability is not exactly 365 days with lifecycle
+  delete at 366 days.
 
 **Verify in Phase 2**: the host uses `<hostId>/` prefixes in both containers.
 
@@ -784,7 +794,7 @@ It registers a dedicated test identity, then sends signed `status` requests to
 | --- | --- |
 | `infra/certificates/functions.bicep` (new, compute group) | Two Flex plans (`FC1`) and two sites (`functionapp,linux`, `DOTNET-ISOLATED` 10.0, 512 MB, `virtualNetworkSubnetId` = shared subnet):<br>• `…-device-api`: identity `api`, max 3, HTTP concurrency 16, host ID `tempo-device-api`, deployment container `deploy-device-api`, enroll host binding and managed certificate (C2);<br>• `…-worker`: identities `worker` and `backup`, max 1, host ID `tempo-worker`, deployment container `deploy-worker`.<br>A `FunctionAppLogs` diagnostic setting on each site, to the existing workspace |
 | `network.bicep` | New subnet `functions` `10.62.3.0/26` (shared by both apps), delegated to `Microsoft.App/environments`. The `privatelink.blob` zone and VNet link (if #56 did not already add them). Later, removal of the `compute` subnet (C6) |
-| `data.bicep` (H3-b account `stfn<project><unique>`, Standard_LRS, `CanNotDelete` lock) | Containers `azure-webjobs-hosts`, `azure-webjobs-secrets`, `deploy-device-api`, `deploy-worker` and `device-registry-backups` (90-day time-based immutability; 365-day lifecycle filtered to that prefix only). Container-scoped and path-conditioned role assignments (table below) |
+| `data.bicep` (H3-b account `stfn<project><unique>`, Standard_LRS, `CanNotDelete` lock) | Containers `azure-webjobs-hosts`, `azure-webjobs-secrets`, `deploy-device-api`, `deploy-worker` and `device-registry-backups` (365-day time-based immutability; 366-day lifecycle filtered to that prefix only; section 9). Container-scoped and path-conditioned role assignments (table below) |
 | `endpoints.bicep` | Blob private endpoint for the H3 account |
 | `security.bicep` | Federated credentials for factory, bootstrap and restore, each bound to its own GitHub environment. Bootstrap keeps Key Vault Secrets Officer. `backup` and `restore` identities if #56 has not created them |
 | `compute.bicep` | Unchanged during the parallel run, then deleted in C6 |
@@ -935,6 +945,9 @@ Line and branch coverage both count. The checker is Node 22 with its own
 Data stays compatible in both directions throughout: same rows, fields and
 types (3.3), additive fields only (3.5), and workers that are safe to run
 concurrently. Cut over **while `acmeEnvironment` is `staging`**, before #58.
+The prototype is **not** locked until step C7 has switched to and verified the
+production CA, so its first real enrollment always gets a production
+certificate.
 
 **Revised 2026-12-12 (Simon).** All project Python is removed before the
 prototype is locked, so the prototype is locked **after** cutover, directly
@@ -952,9 +965,10 @@ not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 | C3 | Operator routes live. Simon runs CA bootstrap through the relay on staging (idempotent: reuses the account), then the factory smoke test with a test identity (decision 5) | `ca_account_ready ca=staging created=false`. Registry row present. Signed `status` to enroll returns 200 | the Python jobs still exist |
 | C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API stays as an unused fallback until C6a; no device is enrolled on it | Issuance and address change for the C3 smoke-test identity | timers disabled, worker `minReplicas: 1` |
 | C5 | Soak for 24 hours (revised 2026-12-12: no device depends on the old service). Renewal is covered by the tests and first exercised by the prototype | no alerts, vectors green | as C4 |
-| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production`, before the lockdown. No OTA release: no device runs the old URL | The signed production build contains the new URL. After C6, the prototype's lockdown enrolls over it and its signed `status` arrives at `device-api` (`FunctionAppLogs`) | revert the PR before the lockdown |
+| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production`, before the lockdown. No OTA release: no device runs the old URL | The signed production build contains the new URL. After C7, the prototype's lockdown enrolls over it and its signed `status` arrives at `device-api` (`FunctionAppLogs`) | revert the PR before the lockdown |
 | C6a | **Delete-exception PR** (decision 6), described below. Only after C5 and the C5b PR are merged | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
 | C6b | Follow-up PR removes the exception and the step. PRs 11a and 11b delete Python | preview shows no deletes | n/a |
+| C7 | **#58 PR** sets `acmeEnvironment=production`. Simon runs CA bootstrap through the relay on production, then the factory smoke test with a test identity. **Gate: the prototype lockdown starts only after this step is verified** | `ca_account_ready ca=production`. The test identity's certificate chains to the production Let's Encrypt root | revert the PR (back to staging). No device is locked yet |
 
 **Why deletes need a dedicated step.** `az deployment sub create` is
 incremental, so deleting resources from Bicep does not remove them from Azure.
@@ -978,7 +992,7 @@ C6a works like this:
 - a guard test checks that every ID in `retire.json` matches a fixed pattern
   set, so nothing else can be listed.
 
-`acmeEnvironment=production` (#58) follows C5 and C6.
+`acmeEnvironment=production` (#58) is step C7, after C6 and before the prototype lockdown.
 
 ## 8. Observability
 
@@ -1168,4 +1182,4 @@ Outside my ownership:
 | Backups | Revised 2026-12-12: 365-day immutability, matching retention, so no backup can be changed (section 9) |
 | Q5 | Fleet cap of 40 per rolling 7 days, configurable |
 | Q6 | Reassignments as in section 12 |
-| Cutover | Revised 2026-12-12: all project Python goes before the lockdown. The prototype is locked after C6, directly with the new URL (C5b sets it, no OTA). The soak (C5) is 24 hours, because no device depends on the old service |
+| Cutover | Revised 2026-12-12: all project Python goes before the lockdown. The prototype is locked after C7 (production CA verified), directly with the new URL (C5b sets it, no OTA). The soak (C5) is 24 hours, because no device depends on the old service |
