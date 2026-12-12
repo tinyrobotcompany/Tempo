@@ -2,7 +2,7 @@
 // feeds to the real firmware installer test. Here OpenSSL plays the device: it writes the CSR
 // that the firmware test would produce, so every phase runs offline in a scratch folder.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
@@ -98,4 +98,20 @@ test('unknown phases, missing arguments and OpenSSL failures fail with exit 1', 
   const noCsr = fixtures(dir, 'check-csr');
   assert.equal(noCsr.status, 1);
   assert.match(noCsr.stderr, /openssl req failed/);
+});
+
+test('LibreSSL or OpenSSL older than 3 is refused before any fixture is written', (t) => {
+  const dir = scratch(t);
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  for (const version of ['LibreSSL 3.3.6', 'OpenSSL 1.1.1w  11 Sep 2023']) {
+    writeFileSync(path.join(bin, 'openssl'), `#!/bin/sh\necho '${version}'\n`);
+    chmodSync(path.join(bin, 'openssl'), 0o755);
+    const out = path.join(dir, 'fixtures');
+    const result = spawnSync(process.execPath, [FIXTURES, out, 'prepare'],
+      { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, `FAIL: identity fixtures need OpenSSL 3 or later on PATH; found: ${version}\n`);
+    assert.ok(!existsSync(path.join(out, 'root.pem')));
+  }
 });

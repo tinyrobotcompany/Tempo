@@ -56,7 +56,7 @@ jobs:
         run: bash .github/scripts/changeset-check.sh
   host-tests:
     name: Unit Tests
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -69,7 +69,10 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install host validation tools
-        run: brew install cmake actionlint python@3.14 uv
+        run: brew install cmake actionlint python@3.14 uv openssl@3
+      # The runner's default openssl is LibreSSL; the identity fixtures need OpenSSL 3.
+      - name: Use OpenSSL 3
+        run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
       - name: Validate release change notes
         run: python3 scripts/release.py check
       # The same runner as the commit hook. The certificate-service lockfile pins Linux and

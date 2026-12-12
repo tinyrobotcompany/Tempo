@@ -24,6 +24,12 @@ function fixtures(root) {
     '-CAkey', `${issuer}.key`, '-CAcreateserial', '-days', days, '-extfile', extensions, '-out', `${name}.pem`);
   const hostname = () => readFileSync(file('hostname.txt'), 'utf8');
 
+  // macOS ships LibreSSL as `openssl`; it cannot build or verify this chain the way the device does.
+  const version = run('version').trim();
+  if (!/^OpenSSL ([3-9]|[1-9]\d)\./.test(version)) {
+    throw new Error(`identity fixtures need OpenSSL 3 or later on PATH; found: ${version}`);
+  }
+
   function prepare() {
     authority('root');
     authority('rogue');
