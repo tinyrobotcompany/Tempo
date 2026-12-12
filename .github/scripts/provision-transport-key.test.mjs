@@ -230,6 +230,15 @@ test('postCredential refuses redirects, errors, oversized and slow replies', asy
   const options = { ca: tls.ca, lookup: loopback };
   await assert.rejects(postCredential(`${base}/redirect`, TOKEN, KEY, options), /HTTP 302/);
   await assert.rejects(postCredential(`${base}/error`, TOKEN, KEY, options), /HTTP 500/);
-  await assert.rejects(postCredential(`${base}/large`, TOKEN, KEY, options), SyntaxError);
+  await assert.rejects(postCredential(`${base}/large`, TOKEN, KEY, options), /Reply too large/);
   await assert.rejects(postCredential(`${base}/slow`, TOKEN, KEY, { ...options, timeout: 50 }), /timed out/);
+});
+
+test('postCredential refuses a reply over 1 KiB even when its start is valid JSON', async (t) => {
+  const tls = testAuthority(scratch(t));
+  const base = (await loopbackServer(t, tls, (request, response) => {
+    request.resume();
+    response.end(`{"saved":true}${' '.repeat(2048)}`);
+  })).replace('/api/credential', '');
+  await assert.rejects(postCredential(`${base}/padded`, TOKEN, KEY, { ca: tls.ca, lookup: loopback }), /Reply too large/);
 });

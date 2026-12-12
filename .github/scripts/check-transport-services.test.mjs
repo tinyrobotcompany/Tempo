@@ -201,3 +201,8 @@ test('invalid or missing arguments exit 2 without reading the key', () => {
     assert.equal(result.stdout, '');
   }
 });
+
+test('scrub also redacts the key when it appears in a property name', () => {
+  assert.deepEqual(scrub({ [`bad-${SECRET}`]: { [SECRET]: 'v' } }, SECRET),
+    { 'bad-[REDACTED]': { '[REDACTED]': 'v' } });
+});

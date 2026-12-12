@@ -71,7 +71,7 @@ export function postCredential(target, token, key, { ca, lookup, timeout = 10_00
       let size = 0;
       const finish = () => {
         try {
-          resolve(JSON.parse(Buffer.concat(chunks).subarray(0, REPLY_LIMIT).toString('utf8')));
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
         } catch (error) {
           reject(error);
         }
@@ -79,10 +79,12 @@ export function postCredential(target, token, key, { ca, lookup, timeout = 10_00
       response.on('data', (chunk) => {
         chunks.push(chunk);
         size += chunk.length;
-        if (size >= REPLY_LIMIT) {
+        // A reply longer than the limit is refused, never parsed from a truncated prefix.
+        if (size > REPLY_LIMIT) {
           response.removeAllListeners('data');
+          response.removeAllListeners('end');
           response.destroy();
-          finish();
+          reject(new Error('Reply too large'));
         }
       });
       response.on('end', finish);

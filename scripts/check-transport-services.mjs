@@ -45,7 +45,7 @@ export function scrub(value, key) {
   if (isObject(value)) {
     return Object.fromEntries(Object.entries(value)
       .filter(([name]) => !CREDENTIAL_FIELDS.includes(name.toLowerCase()))
-      .map(([name, item]) => [name, scrub(item, key)]));
+      .map(([name, item]) => [name.split(key).join('[REDACTED]'), scrub(item, key)]));
   }
   return typeof value === 'string' ? value.split(key).join('[REDACTED]') : value;
 }

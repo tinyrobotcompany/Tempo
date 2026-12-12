@@ -34,3 +34,13 @@ test('every required tool is checked before the suite starts', (t) => {
     assert.match(result.stderr, new RegExp(`^Missing required test tool: ${missing.replace('.', '\\.')} `, 'm'), missing);
   }
 });
+
+test('LibreSSL as openssl is refused before the suite starts', (t) => {
+  const bin = fakeBin(t, TOOLS.filter((name) => name !== 'openssl'));
+  writeFileSync(path.join(bin, 'openssl'), "#!/bin/sh\necho 'LibreSSL 3.3.6'\n");
+  chmodSync(path.join(bin, 'openssl'), 0o755);
+  const result = spawnSync('/bin/bash', [path.join(ROOT, 'scripts/test-all.sh')],
+    { encoding: 'utf8', env: { PATH: bin, TEMPO_TEST_LOGGING: '1' } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^openssl must be OpenSSL 3 or later \(found: LibreSSL 3\.3\.6\)/m);
+});
