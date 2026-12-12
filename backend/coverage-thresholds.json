@@ -6,7 +6,6 @@
     "Tempo.Certificates.Infrastructure": 75
   },
   "pending": [
-    "Tempo.Certificates.Domain",
     "Tempo.Certificates.Application",
     "Tempo.Certificates.Infrastructure"
   ]
