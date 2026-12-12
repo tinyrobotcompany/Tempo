@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { crc32, deflateRawSync } from 'node:zlib';
 
-import { digest, prepare, readZipEntries, restore, shellQuote } from '../../scripts/prepare-tests.mjs';
+import { digest, prepare, readZipEntries, requireCrc32, restore, shellQuote } from '../../scripts/prepare-tests.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const script = path.join(root, 'scripts/prepare-tests.mjs');
@@ -280,4 +280,10 @@ test('the real dependency manifest keeps its pinned URLs and checksums', () => {
     ['embed.cmake', '4d02efe778724fd71796613ce0ace61271eb7ed15409987c66a4e93751ebbe56', undefined, 'https://raw.githubusercontent.com/espressif/esp-idf/051e4c4eb20346e043cdd47bc388fde75ff8af63/tools/cmake/scripts/data_file_embed_asm.cmake'],
     ['httpd_parse.c', '2121bc06c00656fd2ad85b1a8a7eb3fe5d6010ccf3756b57d5520c3b8286df3e', undefined, 'https://raw.githubusercontent.com/espressif/esp-idf/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_http_server/src/httpd_parse.c'],
   ]);
+});
+
+test('a Node.js without zlib.crc32 (before 22.2) is refused with a clear message', () => {
+  assert.equal(requireCrc32({ crc32 }), crc32);
+  assert.throws(() => requireCrc32({}, 'v22.1.0'),
+    { message: 'Tempo test preparation needs Node.js 22.2 or later (found v22.1.0).' });
 });

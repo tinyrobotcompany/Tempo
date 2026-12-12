@@ -6,7 +6,17 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rename
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { crc32, inflateRawSync } from 'node:zlib';
+import zlib from 'node:zlib';
+
+// zlib.crc32 arrived in Node.js 22.2. A default import keeps older Node from failing to load
+// this module with an unclear error, so the check below can explain what is needed.
+export function requireCrc32(lib = zlib, version = process.version) {
+  if (typeof lib.crc32 !== 'function') {
+    throw new Error(`Tempo test preparation needs Node.js 22.2 or later (found ${version}).`);
+  }
+  return lib.crc32;
+}
+const { inflateRawSync } = zlib;
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -80,7 +90,7 @@ function readMember(buffer, member) {
   if (member.method === 0) data = stored;
   else if (member.method === 8) data = inflateRawSync(stored);
   else throw new Error(`Unsupported compression method ${member.method}: ${member.name}`);
-  if (data.length !== member.size || crc32(data) !== member.crc) throw new Error(`Bad CRC for archive member: ${member.name}`);
+  if (data.length !== member.size || requireCrc32()(data) !== member.crc) throw new Error(`Bad CRC for archive member: ${member.name}`);
   return data;
 }
 
@@ -174,6 +184,7 @@ export function prepare({ root = ROOT, env = process.env, home = homedir(), down
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
+    requireCrc32();
     prepare();
   } catch (error) {
     console.error(error.message);
