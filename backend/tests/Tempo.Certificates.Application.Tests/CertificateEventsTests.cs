@@ -18,6 +18,7 @@ public sealed class CertificateEventsTests
         CertificateEvents.CertificatesExpiringSoon(logger, 3);
         CertificateEvents.ExpiryCheckFailed(logger);
         CertificateEvents.CaRateLimited(logger);
+        CertificateEvents.NonceCleanupBudgetReached(logger, 1000);
 
         Assert.Equal(
             [
@@ -31,6 +32,7 @@ public sealed class CertificateEventsTests
                 "certificate_expiring_soon count=3",
                 "certificate_expiry_check_failed",
                 "ca_rate_limited",
+                "nonce_cleanup_budget_reached limit=1000",
             ],
             logger.Lines.Select(line => line.Message));
     }

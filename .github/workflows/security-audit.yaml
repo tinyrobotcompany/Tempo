@@ -89,6 +89,12 @@ jobs:
         run: |
           bash scripts/test-certificates.sh
           build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
+      # Dev-only npm packages (Azurite, the Table emulator for the backend store tests;
+      # never deployed). High or critical fails. Azurite 3.37.0 carries moderate
+      # advisories in its own dependencies with no fixed release (accepted by Simon).
+      - name: Audit backend npm dev dependencies
+        if: ${{ !cancelled() }}
+        run: npm audit --prefix backend --audit-level=high
       - name: Block high-severity findings
         if: ${{ !cancelled() }}
         run: node .github/scripts/check-security-results.mjs "$RUNNER_TEMP/codeql-results"
