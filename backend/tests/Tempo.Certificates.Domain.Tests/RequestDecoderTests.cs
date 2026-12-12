@@ -54,3 +54,24 @@ public sealed class RequestDecoderTests
         Assert.Equal("invalid_json", rejected.Message);
     }
 }
+
+public sealed class SmallRulesTests
+{
+    [Fact]
+    public void Lan_address_rejects_null_text() =>
+        Assert.Throws<RejectedRequestException>(() => LanAddress.Validate((string?)null));
+
+    [Fact]
+    public void Admission_gate_defaults_to_the_system_clock() =>
+        Assert.True(new AdmissionGate().Accept());
+
+    [Fact]
+    public void Authentication_reads_the_time_from_the_decoded_request()
+    {
+        var request = new DeviceRequest(new string('a', 32), DeviceAction.Status, new string('b', 64), 1, null, null);
+
+        var rejected = Assert.Throws<RejectedRequestException>(() => RequestSignature.Authenticate(request, [], string.Empty, string.Empty, 1000));
+
+        Assert.Equal("stale_request", rejected.Code);
+    }
+}
