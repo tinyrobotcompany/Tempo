@@ -22,7 +22,7 @@ public sealed class JobProcessorTests : IDisposable
     [Trait("python", "test_service.py::test_worker_recovers_crashed_challenge_and_commits_result")]
     public async Task A_crashed_challenge_is_cleaned_and_the_result_committed()
     {
-        SeedCertificateJob(row => row.Challenge = "orphan");
+        SeedCertificateJob(row => row.Challenge = TestDevice.OrphanChallenge);
 
         await Process(ScriptedIssuer.Issuing());
 
@@ -30,7 +30,7 @@ public sealed class JobProcessorTests : IDisposable
         Assert.Equal(("ready", "chain", Now + 10000, Now + 20000), (row.State, row.Certificate, row.RenewAfter, row.ExpiresAt));
         Assert.Equal(("", "", "", "", Now + 60), (row.Challenge, row.Csr, row.Lease, row.Error, row.RetryAfter));
         Assert.Equal("job-1", row.CompletedJob);
-        Assert.Equal(["orphan", "current"], dns.Removed.Select(removed => removed.Value));
+        Assert.Equal([TestDevice.OrphanChallenge, TestDevice.CurrentChallenge], dns.Removed.Select(removed => removed.Value));
         Assert.Equal([(LogLevel.Information, "device_job_succeeded operation=certificate")], logger.Lines);
     }
 
@@ -142,7 +142,7 @@ public sealed class JobProcessorTests : IDisposable
             row.CompletedJob = row.JobId;
             row.Csr = "";
             row.Certificate = "issued";
-            row.Challenge = "orphan";
+            row.Challenge = TestDevice.OrphanChallenge;
         });
         var issuer = ScriptedIssuer.Unreachable();
 
@@ -153,6 +153,64 @@ public sealed class JobProcessorTests : IDisposable
         Assert.Single(dns.Removed);
         Assert.Null(row.IssueHistory);
         Assert.Equal(0, issuer.Orders);
+    }
+
+    [Fact]
+    public async Task Each_checkpoint_renews_the_lease_so_a_long_order_is_still_saved()
+    {
+        SeedCertificateJob();
+        var minutes14 = 14 * 60;
+
+        await Process(new ScriptedIssuer(async progress =>
+        {
+            clock.Now += minutes14;
+            await progress.RecordChallengeAsync(TestDevice.CurrentChallenge, CancellationToken.None);
+            clock.Now += minutes14;
+            await progress.ChargeAsync(CancellationToken.None);
+            clock.Now += minutes14;
+            return new IssuedCertificate("chain", Now + 10000, Now + 20000);
+        }));
+
+        var row = Device();
+        Assert.Equal(("ready", "chain", "job-1"), (row.State, row.Certificate, row.CompletedJob));
+    }
+
+    [Fact]
+    public async Task An_expired_lease_stops_the_order_before_any_budget_is_charged()
+    {
+        SeedCertificateJob();
+
+        await Process(new ScriptedIssuer(async progress =>
+        {
+            clock.Now += JobProcessor.LeaseSeconds;
+            await progress.ChargeAsync(CancellationToken.None);
+            throw new InvalidOperationException("finalized without a lease");
+        }));
+
+        Assert.Equal("", store.Fleet.History);
+        Assert.Null(Device().IssueHistory);
+        Assert.Equal([(LogLevel.Warning, "device_job_lease_lost")], logger.Lines);
+    }
+
+    [Fact]
+    public async Task A_malformed_recorded_challenge_makes_the_job_invalid_without_any_dns_change()
+    {
+        SeedCertificateJob(row => row.Challenge = "not a dns-01 value");
+
+        await Process(ScriptedIssuer.Unreachable());
+
+        Assert.Equal(("error", "invalid_job"), (Device().State, Device().Error));
+        Assert.Empty(dns.Removed);
+    }
+
+    [Fact]
+    public async Task Retries_wait_600_seconds_then_double_as_in_python()
+    {
+        SeedCertificateJob(row => row.Attempts = 1);
+
+        await Process(new ScriptedIssuer(_ => throw new TimeoutException()));
+
+        Assert.Equal(Now + 1200, Device().NextAttempt);
     }
 
     [Fact]
