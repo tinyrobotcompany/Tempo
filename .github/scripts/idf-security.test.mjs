@@ -42,9 +42,9 @@ test('build and release run the preflight with plain node before compiling', () 
 function pinnedParser() {
   const cache = process.env.TEMPO_TEST_CACHE || path.join(ROOT, 'build-host/dependencies');
   const file = path.join(cache, 'httpd_parse.c');
-  assert.ok(existsSync(file), `${file} is missing: run "python3 scripts/prepare-tests.py" (scripts/test-all.sh does this first)`);
+  assert.ok(existsSync(file), `${file} is missing: run "node scripts/prepare-tests.mjs" (scripts/test-all.sh does this first)`);
   const parser = readFileSync(file);
-  assert.equal(sha256(parser), PARSER_SHA256, `${file} does not match the pinned PARSER_SHA256; rerun python3 scripts/prepare-tests.py`);
+  assert.equal(sha256(parser), PARSER_SHA256, `${file} does not match the pinned PARSER_SHA256; rerun node scripts/prepare-tests.mjs`);
   return parser;
 }
 
