@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Plan and package immutable OTA releases from reviewed commits; never read .env.
-// Node.js port of the former scripts/ota-release.py with identical behaviour.
+// Node.js port of the former Python OTA release tool with identical behaviour.
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

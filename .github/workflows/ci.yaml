@@ -74,7 +74,7 @@ jobs:
       - name: Use OpenSSL 3
         run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
       - name: Validate release change notes
-        run: python3 scripts/release.py check
+        run: node scripts/release.mjs check
       # The same runner as the commit hook. The certificate-service lockfile pins Linux and
       # Apple Silicon wheels only, so its tests and audit run in the Linux Security job
       # until the service is replaced by the .NET backend.
