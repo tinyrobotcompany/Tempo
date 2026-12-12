@@ -24,7 +24,7 @@ function run(scenario,key='test-placeholder',overrides={}){
    const body=JSON.parse(options.body);if(body.commit_id!==pr.head.sha)throw Error('Wrong reviewed commit');
    fs.writeFileSync(${JSON.stringify(join(temp,'posted.json'))},JSON.stringify(body));return Response.json({id:1});
   }
-  if(options.headers.Accept==='application/vnd.github.v3.diff')return new Response(scenario==='large'?'x'.repeat(120001):'diff --git a/file.c b/file.c\\n+changed');
+  if(options.headers.Accept==='application/vnd.github.v3.diff')return new Response(scenario==='large'?'x'.repeat(120001):'diff --git a/file.c b/file.c\\n+changed'+(scenario==='lockfile'?'\\ndiff --git a/backend/package-lock.json b/backend/package-lock.json\\n+'+'x'.repeat(130000):''));
   checks++;return Response.json({...pr,head:{...pr.head,sha:scenario==='moved'&&checks>1?'c'.repeat(40):pr.head.sha}});
  };
  `);
@@ -39,3 +39,5 @@ test('blocking findings are posted and fail the check',()=>{const r=run('blockin
 test('missing key fails',()=>assert.notEqual(run('clean','').status,0));
 
 test('untrusted API origin fails before posting or sending credentials',()=>{const r=run('clean','test-placeholder',{GITHUB_API_URL:'https://example.invalid'});assert.notEqual(r.status,0);assert.equal(r.posted,false);assert.match(r.output,/Unsupported GitHub API origin/);});
+
+test('a lock file larger than the limit is skipped, listed, and the rest is reviewed',()=>{const r=run('lockfile');assert.equal(r.status,0,r.output);assert.match(r.review.body,/### Lock files not sent for review/);assert.match(r.review.body,/`backend\/package-lock.json`: \d+ characters of diff, SHA-256 `[0-9a-f]{64}`/);});
