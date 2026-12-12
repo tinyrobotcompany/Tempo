@@ -9,6 +9,10 @@ permissions:
   contents: read
 jobs:
   validation:
+    # CI declares its Security job (skipped here); the caller must allow that permission.
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/ci.yaml
   security:
     permissions:
@@ -34,7 +38,7 @@ jobs:
           test "$release_commit" = "$event_commit"
           git checkout --detach "$release_commit"
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
-          python3 scripts/release.py check --tag "${GITHUB_REF_NAME#source-}"
+          node scripts/release.mjs check --tag "${GITHUB_REF_NAME#source-}"
       - name: Create source-only draft release
         env:
           GH_TOKEN: ${{ github.token }}

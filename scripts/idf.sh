@@ -18,5 +18,5 @@ if [[ -z "${IDF_PATH:-}" ]]; then
     exit 1
   fi
 fi
-python3 scripts/check-idf-security.py "$IDF_PATH"
+node scripts/check-idf-security.mjs "$IDF_PATH"
 exec python "$IDF_PATH/tools/idf.py" -C firmware "$@"

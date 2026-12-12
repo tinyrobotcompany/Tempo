@@ -23,5 +23,12 @@
     "url": "https://raw.githubusercontent.com/espressif/esp-idf/051e4c4eb20346e043cdd47bc388fde75ff8af63/tools/cmake/scripts/data_file_embed_asm.cmake",
     "local": ".espressif/v6.1/esp-idf/tools/cmake/scripts/data_file_embed_asm.cmake",
     "archive": false
+  },
+  {
+    "name": "httpd_parse.c",
+    "sha256": "2121bc06c00656fd2ad85b1a8a7eb3fe5d6010ccf3756b57d5520c3b8286df3e",
+    "url": "https://raw.githubusercontent.com/espressif/esp-idf/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_http_server/src/httpd_parse.c",
+    "local": ".espressif/v6.1/esp-idf/components/esp_http_server/src/httpd_parse.c",
+    "archive": false
   }
 ]

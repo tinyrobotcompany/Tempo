@@ -1,7 +1,4 @@
 [
-  "CI Required",
-  "Security Audit Required",
-  "Branch Name",
-  "PR Title (Conventional Commits)",
+  "Required",
   "Codex Review"
 ]
