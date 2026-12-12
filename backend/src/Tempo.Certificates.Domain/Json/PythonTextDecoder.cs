@@ -9,7 +9,13 @@ namespace Tempo.Certificates.Domain.Json;
 /// </summary>
 public static class PythonTextDecoder
 {
-    public static string Decode(ReadOnlySpan<byte> bytes)
+    public static string Decode(ReadOnlySpan<byte> bytes) => DecodeText(bytes).Text;
+
+    /// <summary>
+    /// The text, plus the positions of surrogate chars that are code points of their own in
+    /// CPython (passed through by <c>surrogatepass</c>), as opposed to halves of one pair.
+    /// </summary>
+    internal static DecodedText DecodeText(ReadOnlySpan<byte> bytes)
     {
         if (Starts(bytes, 0x00, 0x00, 0xfe, 0xff))
         {
@@ -58,14 +64,15 @@ public static class PythonTextDecoder
 
     private static bool Starts(ReadOnlySpan<byte> bytes, params ReadOnlySpan<byte> prefix) => bytes.StartsWith(prefix);
 
-    private static string Utf16(ReadOnlySpan<byte> bytes, bool bigEndian)
+    private static DecodedText Utf16(ReadOnlySpan<byte> bytes, bool bigEndian)
     {
         if (bytes.Length % 2 != 0)
         {
             throw new InvalidJsonException("truncated UTF-16 data");
         }
 
-        // surrogatepass: every 16-bit unit, paired or not, becomes one char.
+        // surrogatepass: every 16-bit unit becomes one char; a valid pair is one code point,
+        // any other surrogate is a code point of its own.
         var text = new char[bytes.Length / 2];
         for (var index = 0; index < text.Length; index++)
         {
@@ -73,10 +80,23 @@ public static class PythonTextDecoder
             text[index] = (char)(bigEndian ? (first << 8) | second : (second << 8) | first);
         }
 
-        return new string(text);
+        var alone = new HashSet<int>();
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                index++;
+            }
+            else if (char.IsSurrogate(text[index]))
+            {
+                alone.Add(index);
+            }
+        }
+
+        return new DecodedText(new string(text), alone);
     }
 
-    private static string Utf32(ReadOnlySpan<byte> bytes, bool bigEndian)
+    private static DecodedText Utf32(ReadOnlySpan<byte> bytes, bool bigEndian)
     {
         if (bytes.Length % 4 != 0)
         {
@@ -84,21 +104,23 @@ public static class PythonTextDecoder
         }
 
         var text = new StringBuilder(bytes.Length / 4);
+        var alone = new HashSet<int>();
         for (var index = 0; index < bytes.Length; index += 4)
         {
             var unit = bytes.Slice(index, 4);
             var value = bigEndian
                 ? (uint)((unit[0] << 24) | (unit[1] << 16) | (unit[2] << 8) | unit[3])
                 : (uint)((unit[3] << 24) | (unit[2] << 16) | (unit[1] << 8) | unit[0]);
-            Append(text, value);
+            Append(text, alone, value);
         }
 
-        return text.ToString();
+        return new DecodedText(text.ToString(), alone);
     }
 
-    private static string Utf8(ReadOnlySpan<byte> bytes)
+    private static DecodedText Utf8(ReadOnlySpan<byte> bytes)
     {
         var text = new StringBuilder(bytes.Length);
+        var alone = new HashSet<int>();
         var index = 0;
         while (index < bytes.Length)
         {
@@ -138,18 +160,23 @@ public static class PythonTextDecoder
                 value = (value << 6) | (uint)(next & 0x3f);
             }
 
-            Append(text, value);
+            Append(text, alone, value);
             index += length;
         }
 
-        return text.ToString();
+        return new DecodedText(text.ToString(), alone);
     }
 
-    private static void Append(StringBuilder text, uint value)
+    private static void Append(StringBuilder text, HashSet<int> alone, uint value)
     {
         if (value > 0x10ffff)
         {
             throw new InvalidJsonException("code point out of range");
+        }
+
+        if (value is >= 0xd800 and <= 0xdfff)
+        {
+            alone.Add(text.Length);
         }
 
         if (value >= 0x10000)
@@ -163,3 +190,6 @@ public static class PythonTextDecoder
         }
     }
 }
+
+/// <summary>Decoded text and the positions of surrogate chars that are code points of their own.</summary>
+internal sealed record DecodedText(string Text, IReadOnlySet<int> Alone);

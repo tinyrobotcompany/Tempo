@@ -60,12 +60,12 @@ public static class RequestDecoder
             fields.GetValueOrDefault("address"));
     }
 
-    private static void RejectDuplicates(IReadOnlyList<KeyValuePair<string, JsonValue>> members)
+    private static void RejectDuplicates(IReadOnlyList<string> names)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var member in members)
+        foreach (var name in names)
         {
-            if (!seen.Add(member.Key))
+            if (!seen.Add(name))
             {
                 throw new RejectedRequestException("duplicate_field");
             }

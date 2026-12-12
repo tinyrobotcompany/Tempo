@@ -86,4 +86,33 @@ public sealed class PythonJsonParserTests
 
         Assert.Equal([0, 1, 1, 2], closed);
     }
+    // Names are compared as CPython compares str: code point by code point. The first name is
+    // the raw characters, the second the same text as JSON escapes. (Attribute strings are
+    // stored as UTF-8, which cannot hold a lone surrogate, so the cases pass escapes.)
+    [Theory]
+    [InlineData("utf-32", @"\ud83d\ude00", false)] // two UTF-32 surrogate values: two code points
+    [InlineData("utf-16", @"\ud83d\ude00", true)] // a valid UTF-16 pair: one code point
+    [InlineData("utf-16", @"\ud83d", true)] // a lone surrogate, raw or escaped: one code point
+    [InlineData("utf-16", @"\ud83dx", true)]
+    [InlineData("utf-8", @"\uffff", true)] // U+FFFF itself, raw and escaped
+    public void Member_names_compare_by_code_point(string encoding, string escaped, bool same)
+    {
+        var names = new List<string>();
+        var text = "{\"" + System.Text.RegularExpressions.Regex.Unescape(escaped) + "\":1,\"" + escaped + "\":2}";
+        var bytes = encoding switch
+        {
+            "utf-32" => [0xff, 0xfe, 0, 0, .. Units(text, 4)],
+            "utf-16" => [0xff, 0xfe, .. Units(text, 2)],
+            _ => Encoding.UTF8.GetBytes(text),
+        };
+
+        PythonJsonParser.Parse(bytes, names.AddRange);
+
+        Assert.Equal(same, names[0] == names[1]);
+    }
+
+    // Each UTF-16 unit written as is, little-endian (Encoding.Unicode would replace a lone
+    // surrogate); with 4 bytes a pair stays two UTF-32 surrogate values.
+    private static byte[] Units(string text, int width) =>
+        [.. text.SelectMany(unit => new byte[] { (byte)unit, (byte)(unit >> 8), 0, 0 }.Take(width))];
 }
