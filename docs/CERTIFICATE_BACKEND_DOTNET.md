@@ -143,19 +143,39 @@ Table, Key Vault and Blob storage. Without jobs, the options are:
 2. It obtains an access token for the data plane only:
    `az account get-access-token --resource https://storage.azure.com`, or
    `https://vault.azure.net` for bootstrap.
-3. It POSTs the input to `https://<worker default host>/operator/v1/<step>` with
-   `Authorization: Bearer <token>`.
+3. It also requests a **GitHub OIDC token** for the audience
+   `tempo-operator-<step>` (the job's `id-token: write` permission; no Entra app
+   registration and no cost). Only a job of this repository, in that role's
+   environment, can mint it.
+4. It POSTs the input to `https://<worker default host>/operator/v1/<step>` with
+   `Authorization: Bearer <data-plane token>` and
+   `X-Tempo-Approval: <GitHub OIDC token>`.
    - The input is the public key and serial; or the CA, the contact and the
      DNS-credential object; or the backup name and dry-run flag.
    - The route is never served on the enroll custom domain: it checks the
      `Host` header.
-4. The function:
-   - checks the token's unverified `aud`, `tid` and `oid` claims against the
-     configured principal for that route, and fails closed before any I/O;
+5. The function, before any other I/O, fails closed unless:
+   - **the approval token verifies**: its signature against GitHub's published
+     keys (`https://token.actions.githubusercontent.com/.well-known/jwks`,
+     cached), `iss` is that URL, `aud` is the route's audience, `exp` and `nbf`
+     are valid, and `repository_id`, `repository_owner_id`, `environment` and
+     `ref` (`refs/heads/main`) match the configured values for that route;
+   - **it is used once**: its `jti` is inserted into `DeviceState`
+     (`PartitionKey=operator-approval`, expiring with the token). An existing
+     row is a replay and is rejected;
+   - the data-plane token's unverified `aud`, `tid` and `oid` claims match the
+     configured principal for that route.
+
+   Then it:
    - runs the step through the private network using
      `AccessToken`-backed `TokenCredential` **for this request only**. Storage
      or Key Vault validates the token;
-   - never logs, stores or caches the token or the `Authorization` header.
+   - never logs, stores or caches either token or the `Authorization` header.
+
+   So a leaked data-plane token alone is useless: it also needs a fresh,
+   unused approval token, which only the approved workflow can mint. The relay
+   deliberately lets an approved run reach the private endpoints from outside
+   the VNet; the approval token is what restricts it to that run.
 
 As a result, the app's own identities never hold registry write, Key Vault
 Officer or backup-read rights. Those rights exist only in a short-lived token
@@ -220,7 +240,8 @@ PR 10's template guard test fails if, in the compiled template:
   `DeviceRegistry`;
 - an app's `AzureWebJobsStorage__clientId` is not one of its own identities,
   or `device-api` is assigned `worker` or `backup`;
-- the `backup` assignment lacks the condition denying blob read and delete.
+- the `backup` assignment lacks the condition denying blob read and delete, or
+  the backups container's immutability period is shorter than its retention.
 
 **Verify in Phase 2**: the host uses `<hostId>/` prefixes in both containers.
 
@@ -355,7 +376,7 @@ different account from the data they protect.
 | Function | Schedule | Body |
 | --- | --- | --- |
 | `DnsLane` | `*/30 * * * * *` | nonce sweep, then due `dns` jobs (`WorkerCycle.Run("dns")`) |
-| `DeviceLane` | `0 * * * * *` (every **60 s**, decided Q2) | nonce sweep, then due `device` jobs. At minute 0 of each hour it also runs the #54 expiry check, which keeps one `certificate_expiring_soon` or `certificate_expiry_check_failed` event per hour |
+| `DeviceLane` | `0 * * * * *` (every **60 s**, decided Q2) | nonce sweep, then due `device` jobs. It also runs the #54 expiry check whenever the last completed check (`last_expiry_check` in the `DeviceState` fleet row) is before the start of the current hour, and updates that time only after the check completes. A missed or overrunning invocation is therefore caught up on the next one, keeping one `certificate_expiring_soon` or `certificate_expiry_check_failed` event per hour |
 | `RegistryBackup` | `0 17 3 * * *` | the #56 export (section 9) |
 
 - **Lane isolation.** The lanes are separate functions, so a 4-minute ACME job
@@ -783,7 +804,7 @@ Key Vault Officer or backup read. Table roles are scoped per table, as
 | worker | `DeviceState`; Key Vault | Table Data Contributor; Secrets User | yes (worker) |
 | api | `deploy-device-api`; `azure-webjobs-hosts` and `azure-webjobs-secrets` with path condition `tempo-device-api/` | Storage Blob Data Owner | yes (device-api) |
 | worker | `deploy-worker`; the host containers with path condition `tempo-worker/` | Storage Blob Data Owner | yes (worker) |
-| backup | `DeviceRegistry`; backups container | Table Data Reader; Blob Data Contributor with an ABAC condition denying blob read and delete, so it can only create new backups | yes (worker) |
+| backup | `DeviceRegistry`; backups container | Table Data Reader; Blob Data Contributor with an ABAC condition denying blob read and delete. The 365-day immutability (section 9) blocks overwrites, so it can only add new backups | yes (worker) |
 | factory | `DeviceRegistry` | Table Data Contributor | **no** (caller token) |
 | bootstrap | Key Vault | Secrets Officer | **no** (caller token) |
 | restore | backups container; `DeviceRegistry` | Blob Data Reader; Table Data Contributor | **no** (caller token) |
@@ -1007,8 +1028,11 @@ C6a works like this:
 ## 9. Registry backup (replaces PR #56's code, jobs and storage account)
 
 - **Storage.** The `device-registry-backups` container in the H3 account:
-  - 90-day time-based immutability (unlocked, as #56; Simon may lock it later);
-  - 365-day lifecycle delete;
+  - 365-day time-based immutability (unlocked; Simon may lock it later), so a
+    backup cannot be changed or deleted for its whole retention period, not
+    even by the `backup` identity, which holds no management rights to change
+    the policy (revised 2026-12-12, Simon; #56 had 90 days);
+  - 366-day lifecycle delete, after the immutability period ends;
   - 30-day blob and container soft delete.
 
   No new storage account or endpoint beyond H3 (cost €0 extra). #56's
@@ -1140,7 +1164,8 @@ Outside my ownership:
 | Q1 | H3-b: a dedicated Standard_LRS host account with a `CanNotDelete` lock, shared by both apps |
 | Q2 | `DeviceLane` runs every 60 s |
 | Q3 | Two apps, `device-api` (no Key Vault rights) and `worker`, sharing one host account and one /26 subnet at about €0 extra (section 1.4). If Phase 2 shows the host needs account-scope roles, I stop and report |
-| Q4 | Caller-token relay accepted. Operator routes are on the worker app only |
+| Q4 | Caller-token relay accepted. Operator routes are on the worker app only. Revised 2026-12-12: each call also needs a verified, single-use GitHub OIDC approval token (1.4) |
+| Backups | Revised 2026-12-12: 365-day immutability, matching retention, so no backup can be changed (section 9) |
 | Q5 | Fleet cap of 40 per rolling 7 days, configurable |
 | Q6 | Reassignments as in section 12 |
 | Cutover | Revised 2026-12-12: all project Python goes before the lockdown. The prototype is locked after C6, directly with the new URL (C5b sets it, no OTA). The soak (C5) is 24 hours, because no device depends on the old service |
