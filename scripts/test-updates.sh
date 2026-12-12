@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -z "${CJSON_SOURCE_DIR:-}" ]]; then
-  python3 scripts/prepare-tests.py
+  node scripts/prepare-tests.mjs
   source build-host/test-env.sh
 fi
 mkdir -p build-host

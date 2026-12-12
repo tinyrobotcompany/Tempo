@@ -42,7 +42,7 @@ C firmware validation is build + host tests + sanitizers, not a claim of complet
 Use `OPENAI_API_KEY` in local `.env`; never commit it. Actions cannot read your local file. Configure the repository secret with the same name. From an authenticated, network-enabled Terminal:
 
 ```sh
-python3 scripts/sync-github-secrets.py --env /absolute/path/to/.env
+bash scripts/sync-github-secrets.sh --env /absolute/path/to/.env
 ```
 
 The helper sends only `OPENAI_API_KEY` and, if present, `REPO_ADMIN_TOKEN` to tinyrobotcompany/Tempo. It never sources the file as shell code, prints values, or sends the PRIM key. The OpenAI key is tooling-only and never embedded in firmware.
@@ -65,7 +65,7 @@ Alternatively a repository administrator can configure the listed required check
 
 ## Releases and intentionally excluded template features
 
-A pushed `vX.Y.Z` tag runs full CI and security validation, verifies the commit belongs to main and matches firmware/CMakeLists.txt, then creates a **draft source release**. No binary with embedded credentials is uploaded, no device is flashed, and this is not OTA. Release preparation uses `python3 scripts/release.py prepare` to calculate the highest pending change-note bump and update the embedded firmware version and release history together. Tags must match that version and checked-in notes. See [Release strategy](RELEASING.md).
+A pushed `vX.Y.Z` tag runs full CI and security validation, verifies the commit belongs to main and matches firmware/CMakeLists.txt, then creates a **draft source release**. No binary with embedded credentials is uploaded, no device is flashed, and this is not OTA. Release preparation uses `node scripts/release.mjs prepare` to calculate the highest pending change-note bump and update the embedded firmware version and release history together. Tags must match that version and checked-in notes. See [Release strategy](RELEASING.md).
 
 Azure/IaC deployments, .NET, Swift app builds, TestFlight, project-board automation and quant/agent services are not applicable to this standalone firmware/browser project and are not copied. Device OTA remains a separate outstanding product requirement.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-python3 scripts/prepare-tests.py
+node scripts/prepare-tests.mjs
 source build-host/test-env.sh
 mkdir -p build-host/coverage/bin
 # Remove only previous instrumentation outputs so stale hits cannot pass the gate.
@@ -27,10 +27,10 @@ for binary in test_core test_weather test_transport test_transport_json_filter t
   LLVM_PROFILE_FILE="$PWD/build-host/coverage/unit-raw/%m-%p.profraw" "build-host/$binary" tests/fixtures/transport/traffic-compact.json
 done
 xcrun llvm-profdata merge -sparse build-host/coverage/unit-raw/*.profraw -o build-host/coverage/unit.profdata
-python3 scripts/check-coverage.py
+node scripts/check-coverage.mjs
 node --test --experimental-test-coverage --test-coverage-lines=80 \
   '--test-coverage-include=**/firmware/main/web/*.js' \
   tests/test_phone_location.js tests/test_phone_connection.js \
   tests/test_phone_reconnect_ui.js tests/test_location_editor.js tests/test_update_ui.js tests/test_phone_local_mode.js \
   | tee build-host/coverage/browser.txt
-python3 scripts/check-browser-coverage.py
+node scripts/check-browser-coverage.mjs

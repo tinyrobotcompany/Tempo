@@ -496,7 +496,7 @@ Capture at 16:15 on November 14 shows 0.8.9 connecting Wi-Fi and synchronising t
 
 The four persistent snapshots now use ESP-IDF EXT_RAM_BSS_ATTR with PSRAM BSS enabled. A target compile-time guard rejects configuration without this capability. Internal RAM remains available for Wi-Fi/DMA/TLS; TLS verification and allocation configuration are unchanged. Every 30 seconds the health log now reports free, largest and minimum internal 8-bit heap to make future pressure visible. Host transport and full LVGL UI regressions pass. Target linker placement and device recovery require verification after rebuild.
 
-Deployment blocked in this session: the watcher did not produce a new build after the capture. Direct build fails during ESP-IDF component-manager configuration because psutil process enumeration is denied (`sysctl: Operation not permitted`). No 0.8.10 flash is claimed. `scripts/check-transport-memory.py` inspects ELF sections and correctly rejects the 0.8.9 internal-BSS placement; run it after the local rebuild to verify the fix in the linked target.
+Deployment blocked in this session: the watcher did not produce a new build after the capture. Direct build fails during ESP-IDF component-manager configuration because psutil process enumeration is denied (`sysctl: Operation not permitted`). No 0.8.10 flash is claimed. `scripts/check-transport-memory.mjs` inspects ELF sections and correctly rejects the 0.8.9 internal-BSS placement; run it after the local rebuild to verify the fix in the linked target.
 
 
 ## 0.8.11 — balanced clock landing screen
@@ -507,7 +507,7 @@ Weather shows current conditions, feels-like/low/high, and a six-hour temperatur
 
 Validation: full host LVGL tests pass, including two rows, cancellation, animated loading with retained predictions, all font choices and 20-second automatic rotation. Rendered digital and modern clock screens inspected. ESP32-P4 translation units compile. Existing memory-placement checker confirms the 0.8.10 external-BSS fix remains in the built target. Preview: `docs/design/clock-implemented.png` (host fixture data, not current live weather/departures).
 
-Deployment confirmed: watcher built version 0.8.11 and app-flashed it; `firmware/build/log/idf_py_stdout_output_2500` records hash verification and hard reset. The linked target passes `scripts/check-transport-memory.py` (212816 bytes in external BSS). Physical display acceptance remains unobserved.
+Deployment confirmed: watcher built version 0.8.11 and app-flashed it; `firmware/build/log/idf_py_stdout_output_2500` records hash verification and hard reset. The linked target passes `scripts/check-transport-memory.mjs` (212816 bytes in external BSS). Physical display acceptance remains unobserved.
 
 
 ## 0.8.12 — clock composition and Light font

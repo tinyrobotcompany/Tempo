@@ -93,13 +93,13 @@ test_release_preparation_passes_and_missing_notes_fail() {
   local repo
   repo="$(new_repo_with_main)"
   mkdir -p "$repo/scripts"
-  cp "$ROOT/scripts/release.py" "$repo/scripts/release.py"
+  cp "$ROOT/scripts/release.mjs" "$repo/scripts/release.mjs"
   echo 'project(weather_station VERSION 0.8.16)' > "$repo/firmware/CMakeLists.txt"
   printf '%s\n' '---' '"tempo": patch' '---' 'Test release.' > "$repo/.changeset/release.md"
   git -C "$repo" add .
   git -C "$repo" commit -q -m 'release baseline'
   git -C "$repo" branch -f main HEAD
-  python3 "$repo/scripts/release.py" prepare
+  node "$repo/scripts/release.mjs" prepare
   git -C "$repo" add .
   git -C "$repo" commit -q -m 'prepare release'
   run_check "$repo" || fail "valid release preparation should pass"
