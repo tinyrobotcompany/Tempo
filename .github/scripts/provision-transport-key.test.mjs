@@ -212,15 +212,17 @@ test('postCredential sends the bearer token and key over verified TLS', async (t
 
 test('postCredential refuses redirects, errors, oversized and slow replies', async (t) => {
   const tls = testAuthority(scratch(t));
-  const replies = {
+  const replies = new Map(Object.entries({
     '/redirect': (response) => { response.writeHead(302, { location: 'https://elsewhere.test/' }); response.end(); },
     '/error': (response) => { response.writeHead(500); response.end('{"saved":true}'); },
     '/large': (response) => response.end(`{"saved":true,"pad":"${'x'.repeat(2048)}"}`),
     '/slow': () => {},
-  };
+  }));
   const base = (await loopbackServer(t, tls, (request, response) => {
     request.resume();
-    replies[request.url](response);
+    const reply = replies.get(request.url);
+    if (typeof reply !== 'function') throw new Error(`unexpected test request ${request.url}`);
+    reply(response);
   })).replace('/api/credential', '');
   const options = { ca: tls.ca, lookup: loopback };
   await assert.rejects(postCredential(`${base}/redirect`, TOKEN, KEY, options), /HTTP 302/);
