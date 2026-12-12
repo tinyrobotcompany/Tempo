@@ -3,6 +3,9 @@ namespace Tempo.Certificates.Application;
 /// <summary>The device's DNS records, scoped to the device namespace (dns.py <c>Spaceship</c>).</summary>
 public interface IDnsProvider
 {
+    /// <summary>Publishes the DNS-01 TXT value at <c>_acme-challenge.&lt;hostname&gt;</c>.</summary>
+    Task PutChallengeAsync(string hostname, string value, CancellationToken cancellationToken);
+
     Task RemoveChallengeAsync(string hostname, string value, CancellationToken cancellationToken);
 
     /// <summary>Points the device's A record at <paramref name="address"/>; returns once it has converged.</summary>

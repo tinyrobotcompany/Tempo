@@ -1,0 +1,37 @@
+namespace Tempo.Certificates.Application.Tests;
+
+public sealed class CertificateEventsTests
+{
+    /// <summary>The alert contract (docs/DEVICE_CERTIFICATE_SERVICE.md) plus the events kept from Python and added by the design.</summary>
+    [Fact]
+    public void Every_event_renders_its_exact_name_and_fields()
+    {
+        var logger = new RecordingLogger();
+
+        CertificateEvents.NonceCleanupFailed(logger, "worker");
+        CertificateEvents.JobFailed(logger);
+        CertificateEvents.JobInvalid(logger);
+        CertificateEvents.JobLeaseLost(logger);
+        CertificateEvents.JobSucceeded(logger, "address");
+        CertificateEvents.IssuanceBudgetReached(logger, "fleet");
+        CertificateEvents.WorkerCycleFailed(logger, "device");
+        CertificateEvents.CertificatesExpiringSoon(logger, 3);
+        CertificateEvents.ExpiryCheckFailed(logger);
+        CertificateEvents.CaRateLimited(logger);
+
+        Assert.Equal(
+            [
+                "nonce_cleanup_failed admission=worker",
+                "device_job_failed",
+                "device_job_invalid",
+                "device_job_lease_lost",
+                "device_job_succeeded operation=address",
+                "issuance_budget_reached scope=fleet",
+                "worker_cycle_failed lane=device",
+                "certificate_expiring_soon count=3",
+                "certificate_expiry_check_failed",
+                "ca_rate_limited",
+            ],
+            logger.Lines.Select(line => line.Message));
+    }
+}
