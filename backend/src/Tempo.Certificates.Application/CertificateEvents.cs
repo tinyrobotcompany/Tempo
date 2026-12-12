@@ -45,4 +45,7 @@ public static partial class CertificateEvents
 
     [LoggerMessage(EventId = 10, Level = LogLevel.Warning, Message = "ca_rate_limited")]
     public static partial void CaRateLimited(ILogger logger);
+
+    [LoggerMessage(EventId = 11, Level = LogLevel.Warning, Message = "nonce_cleanup_budget_reached limit={Limit}")]
+    public static partial void NonceCleanupBudgetReached(ILogger logger, int limit);
 }

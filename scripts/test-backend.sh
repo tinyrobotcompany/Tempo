@@ -13,6 +13,14 @@ solution=backend/Tempo.Certificates.sln
 results="$root/build-host/backend-test"
 rm -rf "$results"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+# Azurite (Table emulator for the store tests) from the locked dev dependency;
+# reinstalled only when the lock file changes.
+stamp=backend/node_modules/.tempo-lock-sha256
+lock_sha="$(node -e "process.stdout.write(require('crypto').createHash('sha256').update(require('fs').readFileSync('backend/package-lock.json')).digest('hex'))")"
+if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$lock_sha" ]]; then
+  npm ci --prefix backend --ignore-scripts --no-audit --no-fund
+  printf '%s' "$lock_sha" > "$stamp"
+fi
 dotnet restore "$solution" --locked-mode
 dotnet build "$solution" -c Release --no-restore
 # One results directory per test project: a shared coverage file name would let
