@@ -556,4 +556,4 @@ Validation: host map tests traverse over 24 tiles and then retrieve earlier tile
 
 ## Local worktree location
 
-Keep the primary checkout at `Weather_Station` and all active linked worktrees under `Weather_Station/.worktrees/<feature-name>`. Never create project worktrees in `/tmp` or as sibling project directories. Use `git worktree move` to relocate registered worktrees. Remove clean merged worktrees and generated build caches when no longer used; preserve uncommitted or unmerged work. Build directories contain absolute paths and must be regenerated after a move.
+Keep the primary checkout at `Tempo` (matching the GitHub repository name) and all active linked worktrees under `Tempo/.worktrees/<feature-name>`. Never create project worktrees in `/tmp` or as sibling project directories. Use `git worktree move` to relocate registered worktrees. Remove clean merged worktrees and generated build caches when no longer used; preserve uncommitted or unmerged work. Build directories contain absolute paths and must be regenerated after a move.
