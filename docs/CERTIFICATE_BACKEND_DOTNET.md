@@ -902,10 +902,13 @@ Data stays compatible in both directions throughout: same rows, fields and
 types (3.3), additive fields only (3.5), and workers that are safe to run
 concurrently. Cut over **while `acmeEnvironment` is `staging`**, before #58.
 
-The prototype is locked **before** cutover, with the current Container Apps
-enrollment URL (#57, `sdkconfig.production`). Its URL therefore has to change
-through an OTA release (step C5b) before anything is retired. The firmware
-code does not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
+**Revised 2026-12-12 (Simon).** All project Python is removed before the
+prototype is locked, so the prototype is locked **after** cutover, directly
+with the new enrollment URL. No device is enrolled on the Container Apps
+service, so nothing depends on it: the soak is 24 hours, the URL is set in
+`sdkconfig.production` before the lockdown (step C5b, no OTA), and the first
+real enrollment is the prototype's, over the new URL. The firmware code does
+not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 
 | Step | Change (reviewed PR, deployed by the pipeline) | Verification | Rollback |
 | --- | --- | --- | --- |
@@ -913,10 +916,10 @@ code does not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 | C1 | Flex plan and app deployed, package deployed. `AzureWebJobs.DnsLane.Disabled`, `…DeviceLane.Disabled` and `…RegistryBackup.Disabled` set to `true`. Python api, worker and jobs still serve | `verify.sh` probes, `FunctionAppLogs` rows arrive, timers listed | revert the module |
 | C2 | Simon adds the CNAME, `asuid` TXT (and CAA if needed). The PR adds the host binding and managed certificate on device-api | `https://enroll.tempo…/health` with a trusted chain. Root present in `esp_crt_bundle` | remove the binding. No firmware uses it yet |
 | C3 | Operator routes live. Simon runs CA bootstrap through the relay on staging (idempotent: reuses the account), then the factory smoke test with a test identity (decision 5) | `ca_account_ready ca=staging created=false`. Registry row present. Signed `status` to enroll returns 200 | the Python jobs still exist |
-| C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API keeps serving the locked prototype at its old URL, on the same data | Issuance, renewal and address change on a device. Alerts quiet for 24 h | timers disabled, worker `minReplicas: 1` |
-| C5 | Soak for at least 7 days and one renewal | no alerts, vectors green | as C4 |
-| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production` (firmware owner, #57 pipeline). Simon approves the OTA release | The prototype reports the new version. Its signed `status` and an address change arrive at `device-api` (`FunctionAppLogs`), and no further requests reach the Container Apps API (`ContainerAppConsoleLogs_CL`). Enrollment state is intact | OTA back to the previous release. The old URL still works until C6a |
-| C6a | **Delete-exception PR** (decision 6), described below. Only after C5b is confirmed | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
+| C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API stays as an unused fallback until C6a; no device is enrolled on it | Issuance and address change for the C3 smoke-test identity | timers disabled, worker `minReplicas: 1` |
+| C5 | Soak for 24 hours (revised 2026-12-12: no device depends on the old service). Renewal is covered by the tests and first exercised by the prototype | no alerts, vectors green | as C4 |
+| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production`, before the lockdown. No OTA release: no device runs the old URL | The signed production build contains the new URL. After C6, the prototype's lockdown enrolls over it and its signed `status` arrives at `device-api` (`FunctionAppLogs`) | revert the PR before the lockdown |
+| C6a | **Delete-exception PR** (decision 6), described below. Only after C5 and the C5b PR are merged | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
 | C6b | Follow-up PR removes the exception and the step. PRs 11a and 11b delete Python | preview shows no deletes | n/a |
 
 **Why deletes need a dedicated step.** `az deployment sub create` is
@@ -1081,7 +1084,7 @@ PR carries its tests (Red, Green, Refactor) and a changeset where required.
 | 11 | `feat/infra-enroll-domain` | Host binding and managed certificate (C2) | about 5 KB | 10, DNS records |
 | 12 | `ci/operator-relay-workflows` | `certificate-account.yaml` and `.sh` rewrite, restore workflow, `factory-register.sh` and `.yaml` relay call (C3) | about 25 KB | 10, #59 merged |
 | 13 | `feat/infra-worker-cutover` | Timers on, Container Apps worker to zero (C4) | about 3 KB | 12 |
-| 14 | `chore/infra-retire-container-apps` | `retire.json`, delete step and guard (C6a) | about 10 KB | C5 complete |
+| 14 | `chore/infra-retire-container-apps` | `retire.json`, delete step and guard (C6a) | about 10 KB | C5 complete, C5b merged |
 | 15 | `chore/infra-remove-retire-step` | Remove the delete exception, `compute.bicep` and the AcrPull roles (C6b) | about 15 KB | 14 applied |
 | 16a | `refactor/remove-python-certificate-tests` | Delete Python tests, lockfiles, `lock_dependencies.py`, `test-certificates.sh`, the Python CI and audit steps | about 50 KB | 15 |
 | 16b | `refactor/remove-python-certificate-service` | Delete `tempo_certificates/` and the Dockerfile. Update `DEVICE_CERTIFICATE_SERVICE.md` and `CERTIFICATE_IMAGE_DELIVERY.md` | about 60 KB | 16a |
@@ -1114,8 +1117,8 @@ Outside my ownership:
      at `backend/src`;
    - build no #56 storage account or jobs.
 2. #58: `acmeEnvironment`.
-3. The firmware owner: the C5b `sdkconfig.production` URL change and its OTA
-   release.
+3. The firmware owner: the C5b `sdkconfig.production` URL change, before the
+   lockdown (no OTA release).
 
 ## 13. Decisions (Simon, 2026-11-29)
 
@@ -1127,4 +1130,4 @@ Outside my ownership:
 | Q4 | Caller-token relay accepted. Operator routes are on the worker app only |
 | Q5 | Fleet cap of 40 per rolling 7 days, configurable |
 | Q6 | Reassignments as in section 12 |
-| Cutover | The prototype is locked before cutover with the Container Apps URL. Step C5b (firmware URL change by OTA, then confirmed enrollment over the new URL) comes before C6a |
+| Cutover | Revised 2026-12-12: all project Python goes before the lockdown. The prototype is locked after C6, directly with the new URL (C5b sets it, no OTA). The soak (C5) is 24 hours, because no device depends on the old service |
