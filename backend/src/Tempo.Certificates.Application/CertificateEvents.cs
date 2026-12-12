@@ -14,4 +14,35 @@ public static partial class CertificateEvents
     /// <param name="admission"><c>denied</c> from the device API, <c>worker</c> from the worker.</param>
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "nonce_cleanup_failed admission={Admission}")]
     public static partial void NonceCleanupFailed(ILogger logger, string admission);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "device_job_failed")]
+    public static partial void JobFailed(ILogger logger);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "device_job_invalid")]
+    public static partial void JobInvalid(ILogger logger);
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "device_job_lease_lost")]
+    public static partial void JobLeaseLost(ILogger logger);
+
+    /// <param name="operation"><c>certificate</c> or <c>address</c>.</param>
+    [LoggerMessage(EventId = 5, Level = LogLevel.Information, Message = "device_job_succeeded operation={Operation}")]
+    public static partial void JobSucceeded(ILogger logger, string operation);
+
+    /// <param name="scope"><c>device</c> or <c>fleet</c>.</param>
+    [LoggerMessage(EventId = 6, Level = LogLevel.Warning, Message = "issuance_budget_reached scope={Scope}")]
+    public static partial void IssuanceBudgetReached(ILogger logger, string scope);
+
+    /// <param name="lane"><c>dns</c> or <c>device</c>.</param>
+    [LoggerMessage(EventId = 7, Level = LogLevel.Warning, Message = "worker_cycle_failed lane={Lane}")]
+    public static partial void WorkerCycleFailed(ILogger logger, string lane);
+
+    /// <param name="count">How many enabled devices hold a certificate expiring within 14 days; never which ones.</param>
+    [LoggerMessage(EventId = 8, Level = LogLevel.Warning, Message = "certificate_expiring_soon count={Count}")]
+    public static partial void CertificatesExpiringSoon(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 9, Level = LogLevel.Warning, Message = "certificate_expiry_check_failed")]
+    public static partial void ExpiryCheckFailed(ILogger logger);
+
+    [LoggerMessage(EventId = 10, Level = LogLevel.Warning, Message = "ca_rate_limited")]
+    public static partial void CaRateLimited(ILogger logger);
 }

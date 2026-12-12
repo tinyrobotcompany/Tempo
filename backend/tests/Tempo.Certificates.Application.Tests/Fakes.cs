@@ -112,8 +112,90 @@ internal sealed class MemoryDeviceStore : IDeviceStateStore
 
     public Task<int> ExpireNoncesAsync(long now, string? identifier, int limit, CancellationToken cancellationToken)
     {
+        Calls.Add("sweep");
         Sweeps.Add((now, identifier, limit));
         return SweepFailure is null ? Task.FromResult(0) : Task.FromException<int>(SweepFailure);
+    }
+
+    public FleetIssuance Fleet { get; set; } = new("", null);
+
+    /// <summary>How many of the next fleet writes lose to another worker's write.</summary>
+    public int FleetContention { get; set; }
+
+    public async IAsyncEnumerable<DeviceRow> CandidatesAsync(long now, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Calls.Add("candidates");
+        if (CandidatesFailure is not null)
+        {
+            throw CandidatesFailure;
+        }
+
+        foreach (var (identifier, lane) in rows.Keys.ToList())
+        {
+            if (Read(identifier, lane) is { Enabled: true, State: "pending" or "running" } row && (row.NextAttempt ?? now + 1) <= now)
+            {
+                yield return row;
+            }
+        }
+    }
+
+    public ExpiryCheck Expiry { get; set; } = new(0, null);
+
+    /// <summary>When set, counting expiring certificates fails with it.</summary>
+    public Exception? ExpiryFailure { get; set; }
+
+    /// <summary>When set, enumerating candidates fails with it.</summary>
+    public Exception? CandidatesFailure { get; set; }
+
+    public List<string> Calls { get; } = [];
+
+    public Task<ExpiryCheck> GetExpiryCheckAsync(CancellationToken cancellationToken) => Task.FromResult(Expiry);
+
+    public Task<bool> ReplaceExpiryCheckAsync(ExpiryCheck check, CancellationToken cancellationToken)
+    {
+        if (check.ETag != Expiry.ETag)
+        {
+            return Task.FromResult(false);
+        }
+
+        Expiry = check with { ETag = (int.Parse(Expiry.ETag ?? "0", CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture) };
+        return Task.FromResult(true);
+    }
+
+    /// <summary>Runs while counting, e.g. to let another worker complete the check first.</summary>
+    public Action? OnCount { get; set; }
+
+    public Task<int> CountCertificatesExpiringBeforeAsync(long time, CancellationToken cancellationToken)
+    {
+        Calls.Add("count");
+        OnCount?.Invoke();
+        return ExpiryFailure is not null
+            ? Task.FromException<int>(ExpiryFailure)
+            : Task.FromResult(rows.Keys
+                .Select(key => Read(key.Item1, key.Item2)!)
+                .Count(row => row is { Enabled: true, Lane: DeviceLane.Device, ExpiresAt: { } expires } && expires < time));
+    }
+
+    public Task<FleetIssuance> GetFleetIssuanceAsync(CancellationToken cancellationToken) => Task.FromResult(Fleet);
+
+    public Task<bool> ReplaceFleetIssuanceAsync(FleetIssuance issuance, CancellationToken cancellationToken)
+    {
+        var next = (int.Parse(Fleet.ETag ?? "0", CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
+        if (FleetContention > 0)
+        {
+            FleetContention--;
+            Fleet = Fleet with { ETag = next };
+            return Task.FromResult(false);
+        }
+
+        if (issuance.ETag != Fleet.ETag)
+        {
+            return Task.FromResult(false);
+        }
+
+        Fleet = issuance with { ETag = next };
+        return Task.FromResult(true);
     }
 
     private DeviceRow? Read(string identifier, string lane)
@@ -155,5 +237,112 @@ internal sealed class ScriptedSecretSource(params object[] script) : ISecretSour
             Exception failure => Task.FromException<string>(failure),
             var value => Task.FromResult((string)value),
         };
+    }
+}
+
+/// <summary>Port of the Python tests' <c>DNS</c> double: records every call.</summary>
+internal sealed class RecordingDns : IDnsProvider
+{
+    public List<(string Hostname, string Value)> Removed { get; } = [];
+
+    public List<(string Hostname, string Address)> Addresses { get; } = [];
+
+    public Exception? Failure { get; set; }
+
+    public List<(string Hostname, string Value)> Published { get; } = [];
+
+    public Task PutChallengeAsync(string hostname, string value, CancellationToken cancellationToken)
+    {
+        Published.Add((hostname, value));
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveChallengeAsync(string hostname, string value, CancellationToken cancellationToken)
+    {
+        Removed.Add((hostname, value));
+        return Task.CompletedTask;
+    }
+
+    public Task SetAddressAsync(string hostname, string address, CancellationToken cancellationToken)
+    {
+        Addresses.Add((hostname, address));
+        return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
+    }
+}
+
+/// <summary>The Python tests' inline issuers: each test scripts the order.</summary>
+internal sealed class ScriptedIssuer(Func<IIssuanceProgress, Task<IssuedCertificate>> issue) : ICertificateIssuer
+{
+    public int Orders { get; private set; }
+
+    /// <summary>An issuer the job must never reach (Python passes <c>object()</c>).</summary>
+    public static ScriptedIssuer Unreachable() =>
+        new(_ => throw new InvalidOperationException("The issuer must not be called."));
+
+    /// <summary>Records a challenge, charges the budget, then returns a chain.</summary>
+    public static ScriptedIssuer Issuing(string chain = "chain") =>
+        new(async progress =>
+        {
+            await progress.RecordChallengeAsync(TestDevice.CurrentChallenge, CancellationToken.None);
+            await progress.ChargeAsync(CancellationToken.None);
+            return new IssuedCertificate(chain, TestDevice.Now + 10000, TestDevice.Now + 20000);
+        });
+
+    public Task<IssuedCertificate> IssueAsync(string hostname, string csr, IIssuanceProgress progress, CancellationToken cancellationToken)
+    {
+        Orders++;
+        return issue(progress);
+    }
+}
+
+/// <summary>Records each DNS provider the worker creates, with the credentials it was given.</summary>
+internal sealed class RecordingDnsFactory : IDnsProviderFactory
+{
+    public RecordingDns Dns { get; } = new();
+
+    public List<DnsCredentials> Created { get; } = [];
+
+    public Action? AuthenticationFailed { get; private set; }
+
+    public IDnsProvider Create(DnsCredentials credentials, Action authenticationFailed)
+    {
+        Created.Add(credentials);
+        AuthenticationFailed = authenticationFailed;
+        return Dns;
+    }
+}
+
+/// <summary>Hands out one scripted issuer and records the accounts it was created for.</summary>
+internal sealed class RecordingAcmeFactory(ICertificateIssuer issuer) : IAcmeIssuerFactory
+{
+    public List<AcmeAccount> Accounts { get; } = [];
+
+    public ICertificateIssuer Create(AcmeAccount account, IDnsProvider dns)
+    {
+        Accounts.Add(account);
+        return issuer;
+    }
+}
+
+/// <summary>A Key Vault stand-in with named secrets; a missing name is <see cref="SecretNotFoundException"/>.</summary>
+internal sealed class MemorySecretSource : ISecretSource
+{
+    public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
+
+    public List<string> Reads { get; } = [];
+
+    public Exception? Failure { get; set; }
+
+    public Task<string> GetSecretAsync(string name, CancellationToken cancellationToken)
+    {
+        Reads.Add(name);
+        if (Failure is not null)
+        {
+            return Task.FromException<string>(Failure);
+        }
+
+        return Values.TryGetValue(name, out var value)
+            ? Task.FromResult(value)
+            : Task.FromException<string>(new SecretNotFoundException(name));
     }
 }

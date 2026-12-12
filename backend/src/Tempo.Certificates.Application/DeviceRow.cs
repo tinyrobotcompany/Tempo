@@ -73,4 +73,7 @@ public sealed record DeviceRow
     public long? IssueWindow { get; set; }
 
     public long? IssueCount { get; set; }
+
+    /// <summary>Up to four Unix times of recent issuances, separated by spaces (design section 3.5).</summary>
+    public string? IssueHistory { get; set; }
 }
