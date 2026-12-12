@@ -34,8 +34,9 @@ Reference: [ESP-IDF NVS encryption](https://docs.espressif.com/projects/esp-idf/
 ## Certificate installer regression evidence
 
 `bash scripts/test-identity-real.sh` (with the CI-pinned `IDF_PATH`) compiles the
-production `station_identity_install()` with real mbedTLS/PSA. Ephemeral fixtures
-supply a leaf and intermediate while only the root is embedded in the test binary.
+production `station_identity_install()` with real mbedTLS/PSA. Ephemeral OpenSSL
+fixtures from `tests/identity-chain-fixtures.mjs` (Node, covered by
+`.github/scripts/identity-chain-fixtures.test.mjs`) supply a leaf and intermediate while only the root is embedded in the test binary.
 Valid installation and replacement succeed; a missing intermediate, wrong name,
 wrong key, unrelated issuer, expired certificate and malformed input fail. NVS
 seams verify that a commit failure does not signal a successful replacement.

@@ -53,7 +53,7 @@ Install the mandatory local commit hook with `bash scripts/setup-hooks.sh` in ea
 
 ## Releases
 
-See the [release strategy](docs/RELEASING.md) and [changelog](CHANGELOG.md). Prepare versions and release notes with `python3 scripts/release.py prepare`; validated tags produce source-only GitHub drafts. OTA distribution is not yet implemented.
+See the [release strategy](docs/RELEASING.md) and [changelog](CHANGELOG.md). Prepare versions and release notes with `node scripts/release.mjs prepare`; validated tags produce source-only GitHub drafts. OTA distribution is not yet implemented.
 
 ## Testing and troubleshooting
 

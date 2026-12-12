@@ -89,9 +89,9 @@ jobs:
           test ! -f scripts/generate_transport_config.py
           .artifacts/esp-idf/install.sh esp32p4
           source .artifacts/esp-idf/export.sh
-          python3 scripts/check-idf-security.py "$IDF_PATH"
+          node scripts/check-idf-security.mjs "$IDF_PATH"
           node scripts/secure-build.mjs compile --build-dir firmware/build
-          python3 scripts/check-transport-memory.py
+          node scripts/check-transport-memory.mjs
           mkdir -p build-host/release
           cp firmware/dependencies.lock build-host/release/dependencies.lock
       # Secure Boot signature first: espsecure verifies it and proves that tampered and

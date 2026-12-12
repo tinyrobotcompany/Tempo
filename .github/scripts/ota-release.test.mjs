@@ -1,4 +1,4 @@
-// Port of tests/test_ota_release.py and tests/test_ota_publication.py: every assertion kept.
+// Port of the former Python OTA release and publication tests: every assertion kept.
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
