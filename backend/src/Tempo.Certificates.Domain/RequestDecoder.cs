@@ -34,7 +34,14 @@ public static class RequestDecoder
             throw new RejectedRequestException("invalid_request");
         }
 
-        var fields = data.Members.ToDictionary(member => member.Key, member => member.Value, StringComparer.Ordinal);
+        // Duplicates are already rejected by code point, so two equal .NET keys here are names
+        // CPython sees as distinct (surrogates); neither is a protocol field, so it is an extra field.
+        var fields = new Dictionary<string, JsonValue>(StringComparer.Ordinal);
+        if (!data.Members.All(member => fields.TryAdd(member.Key, member.Value)))
+        {
+            throw new RejectedRequestException("invalid_fields");
+        }
+
         if (!fields.TryGetValue("action", out var actionValue) || actionValue is not JsonString { Value: var action }
             || Extra(action) is not { } extra || !SameKeys(fields.Keys, extra))
         {
