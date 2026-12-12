@@ -245,6 +245,11 @@ The fix is path isolation:
 
 PR 10's template guard test fails if, in the compiled template:
 
+- any `api` or `worker` role assignment on `azure-webjobs-hosts` or
+  `azure-webjobs-secrets` lacks the ABAC condition limiting blob paths to that
+  app's own `AzureFunctionsWebHost__hostid` prefix, or any app identity holds
+  an unconditioned blob role on the host account or those containers;
+
 - an identity assigned to an app holds Table Data Contributor on
   `DeviceRegistry`;
 - an app's `AzureWebJobsStorage__clientId` is not one of its own identities,
@@ -945,9 +950,10 @@ Line and branch coverage both count. The checker is Node 22 with its own
 Data stays compatible in both directions throughout: same rows, fields and
 types (3.3), additive fields only (3.5), and workers that are safe to run
 concurrently. Cut over **while `acmeEnvironment` is `staging`**, before #58.
-The prototype is **not** locked until step C7 has switched to and verified the
-production CA, so its first real enrollment always gets a production
-certificate.
+Step C5c switches to and verifies the production CA **before** C6a deletes the
+Python service, so a fallback exists while the production path is first
+exercised. The prototype is locked only after C6b, so its first real
+enrollment always gets a production certificate.
 
 **Revised 2026-12-12 (Simon).** All project Python is removed before the
 prototype is locked, so the prototype is locked **after** cutover, directly
@@ -965,10 +971,10 @@ not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 | C3 | Operator routes live. Simon runs CA bootstrap through the relay on staging (idempotent: reuses the account), then the factory smoke test with a test identity (decision 5) | `ca_account_ready ca=staging created=false`. Registry row present. Signed `status` to enroll returns 200 | the Python jobs still exist |
 | C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API stays as an unused fallback until C6a; no device is enrolled on it | Issuance and address change for the C3 smoke-test identity | timers disabled, worker `minReplicas: 1` |
 | C5 | Soak for 24 hours (revised 2026-12-12: no device depends on the old service). Renewal is covered by the tests and first exercised by the prototype | no alerts, vectors green | as C4 |
-| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production`, before the lockdown. No OTA release: no device runs the old URL | The signed production build contains the new URL. After C7, the prototype's lockdown enrolls over it and its signed `status` arrives at `device-api` (`FunctionAppLogs`) | revert the PR before the lockdown |
-| C6a | **Delete-exception PR** (decision 6), described below. Only after C5 and the C5b PR are merged | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
+| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production`, before the lockdown. No OTA release: no device runs the old URL | The signed production build contains the new URL. After C6b, the prototype's lockdown enrolls over it and its signed `status` arrives at `device-api` (`FunctionAppLogs`) | revert the PR before the lockdown |
+| C5c | **#58 PR** sets `acmeEnvironment=production`. Simon runs CA bootstrap through the relay on production, then the factory smoke test with a test identity. **Gate: the prototype lockdown starts only after this step is verified** | `ca_account_ready ca=production`. The test identity's certificate chains to the production Let's Encrypt root | revert the PR (back to staging). No device is locked yet, and the Python service still exists as a fallback until C6a |
+| C6a | **Delete-exception PR** (decision 6), described below. Only after C5, the C5b PR and a verified C5c | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
 | C6b | Follow-up PR removes the exception and the step. PRs 11a and 11b delete Python | preview shows no deletes | n/a |
-| C7 | **#58 PR** sets `acmeEnvironment=production`. Simon runs CA bootstrap through the relay on production, then the factory smoke test with a test identity. **Gate: the prototype lockdown starts only after this step is verified** | `ca_account_ready ca=production`. The test identity's certificate chains to the production Let's Encrypt root | revert the PR (back to staging). No device is locked yet |
 
 **Why deletes need a dedicated step.** `az deployment sub create` is
 incremental, so deleting resources from Bicep does not remove them from Azure.
@@ -992,7 +998,7 @@ C6a works like this:
 - a guard test checks that every ID in `retire.json` matches a fixed pattern
   set, so nothing else can be listed.
 
-`acmeEnvironment=production` (#58) is step C7, after C6 and before the prototype lockdown.
+`acmeEnvironment=production` (#58) is step C5c: after the soak, before C6a deletes Python, and before the prototype lockdown.
 
 ## 8. Observability
 
@@ -1135,7 +1141,7 @@ PR carries its tests (Red, Green, Refactor) and a changeset where required.
 | 11 | `feat/infra-enroll-domain` | Host binding and managed certificate (C2) | about 5 KB | 10, DNS records |
 | 12 | `ci/operator-relay-workflows` | `certificate-account.yaml` and `.sh` rewrite, restore workflow, `factory-register.sh` and `.yaml` relay call (C3) | about 25 KB | 10, #59 merged |
 | 13 | `feat/infra-worker-cutover` | Timers on, Container Apps worker to zero (C4) | about 3 KB | 12 |
-| 14 | `chore/infra-retire-container-apps` | `retire.json`, delete step and guard (C6a) | about 10 KB | C5 complete, C5b merged |
+| 14 | `chore/infra-retire-container-apps` | `retire.json`, delete step and guard (C6a) | about 10 KB | C5 complete, C5b merged, C5c verified |
 | 15 | `chore/infra-remove-retire-step` | Remove the delete exception, `compute.bicep` and the AcrPull roles (C6b) | about 15 KB | 14 applied |
 | 16a | `refactor/remove-python-certificate-tests` | Delete Python tests, lockfiles, `lock_dependencies.py`, `test-certificates.sh`, the Python CI and audit steps | about 50 KB | 15 |
 | 16b | `refactor/remove-python-certificate-service` | Delete `tempo_certificates/` and the Dockerfile. Update `DEVICE_CERTIFICATE_SERVICE.md` and `CERTIFICATE_IMAGE_DELIVERY.md` | about 60 KB | 16a |
@@ -1182,4 +1188,4 @@ Outside my ownership:
 | Backups | Revised 2026-12-12: 365-day immutability, matching retention, so no backup can be changed (section 9) |
 | Q5 | Fleet cap of 40 per rolling 7 days, configurable |
 | Q6 | Reassignments as in section 12 |
-| Cutover | Revised 2026-12-12: all project Python goes before the lockdown. The prototype is locked after C7 (production CA verified), directly with the new URL (C5b sets it, no OTA). The soak (C5) is 24 hours, because no device depends on the old service |
+| Cutover | Revised 2026-12-12: all project Python goes before the lockdown. The production CA is verified in C5c, before Python is deleted (C6a). The prototype is locked after C6b, directly with the new URL (C5b sets it, no OTA). The soak (C5) is 24 hours, because no device depends on the old service |
