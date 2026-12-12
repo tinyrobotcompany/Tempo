@@ -17,13 +17,21 @@ Tests include core/settings/calendar, networking, weather, transport/parser/filt
 
 ## Pull requests and CI
 
-- `All Unit Tests`: full macOS host suite (unit, host integration and regression), exactly the same runner as the commit hook; enforced 80% coverage gates and retained CI reports. See [testing scope](TESTING.md).
-- `ESP32-P4 Build`: runs only when firmware build inputs change (source, configuration, embedded assets, release packaging). Transport uses runtime NVS credentials; neither CI nor local builds compile a key or sentinel. No production token or flashing. The aggregate gate accepts a skip only when the detector explicitly reports no firmware change.
-- `Changeset Check`: required change note for firmware, companion, tests, scripts, hooks and substantive workflow changes, regardless of PR author or triggering actor. A diff containing only SHA/version-annotation updates to existing remote action references in existing workflow files is exempt. Commands, inputs, permissions, action identity changes, file additions/deletions, and mixed application changes still require notes.
-- `Branch Name` / `PR Title (Conventional Commits)`: template naming conventions.
-- `Secret Scan`: pinned Gitleaks CLI, full-history scan with redacted output.
-- `CodeQL Scripts`: JavaScript, Python and GitHub Actions, with a high-severity SARIF gate. PRs and main both evaluate full-repository results (`CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'`), so an unchanged finding cannot pass a PR and then block its merge run. Gate logs identify the rule and location without source snippets or diagnostic messages containing sensitive evidence.
-- `CI Required` and `Security Audit Required`: fail unless every dependency succeeds; cancellations/skips do not count as success.
+A pull request shows six checks, plus two that run only when selected. All of them except `Codex Review` are jobs of the `CI` workflow.
+
+| Check | When | What it runs |
+|---|---|---|
+| `PR Rules` | every PR (also on title edits) | Branch name and PR title (Conventional Commits) rules, the changeset check, and the firmware/infrastructure change detection that selects the conditional jobs. |
+| `Unit Tests` | every PR | The full macOS host suite, exactly the commit hook's `scripts/test-all.sh` (unit, host integration and regression; certificate service; .NET backend with its coverage floors; enforced 80% firmware and browser coverage gates), then the locked dependency audit of the certificate service. Reports are retained. See [testing scope](TESTING.md). |
+| `Security / Security` | every PR and push to main; weekly schedule | One job: pinned Gitleaks full-history secret scan (redacted output), locked dependency audit (`pip-audit`), and CodeQL `security-extended` for JavaScript/TypeScript, Python, GitHub Actions and C/C++ (`build-mode: none`). Each language uploads under its own category (`/language:<lang>`), and a high-severity SARIF gate blocks. PRs and main both evaluate full-repository results (`CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'`), so an unchanged finding cannot pass a PR and then block its merge run. Gate logs identify the rule and location without source snippets or diagnostic messages containing sensitive evidence. |
+| `Codex Review` | every PR | See below. |
+| `Required` | every PR, including docs-only | The single aggregate gate. It fails unless every selected job succeeded and every unselected job was skipped. Cancellations, failures and unexpected skips do not count as success. |
+| `ESP32-P4 Build` | firmware build inputs changed | Source, configuration, embedded assets or release packaging. Transport uses runtime NVS credentials; neither CI nor local builds compile a key or sentinel. No production token or flashing. |
+| `Infrastructure / Infrastructure Required` | infrastructure inputs changed | Bicep compilation and infrastructure guard tests (see [infrastructure delivery](INFRASTRUCTURE_DELIVERY.md)). |
+
+- The changeset rule requires a change note for firmware, companion, tests, scripts, hooks and substantive workflow changes, regardless of PR author or triggering actor. A diff containing only SHA/version-annotation updates to existing remote action references in existing workflow files is exempt. Commands, inputs, permissions, action identity changes, file additions/deletions, and mixed application changes still require notes.
+- Change selection runs before the PR rules, so a naming or changeset failure still lets the selected builds and scans run and report.
+- Release workflows (`release.yml`, `ota-release.yml`) call `ci.yaml` and `security-audit.yaml` separately; inside those calls CI selects no security job, so the scans run once.
 - Dependabot proposes routine GitHub Actions version updates monthly in one grouped PR, with at most one routine update PR open. This schedule does not change CI: tests, security scans, builds and reviews still run on their existing PR/push triggers. Security updates remain separate from the monthly version-update group and limit; keep Dependabot security updates enabled in repository settings. CODEOWNERS and the PR template provide review ownership and evidence prompts.
 - CodeQL `init` and `analyze` must use the same commit because they share versioned configuration. Routine updates are included together in the monthly group; CodeQL security updates have their own group. The local suite checks this invariant. After a replacement PR is merged, close superseded partial updates rather than merging them or weakening checks.
 
@@ -34,7 +42,7 @@ C firmware validation is build + host tests + sanitizers, not a claim of complet
 Use `OPENAI_API_KEY` in local `.env`; never commit it. Actions cannot read your local file. Configure the repository secret with the same name. From an authenticated, network-enabled Terminal:
 
 ```sh
-python3 scripts/sync-github-secrets.py --env /absolute/path/to/.env
+bash scripts/sync-github-secrets.sh --env /absolute/path/to/.env
 ```
 
 The helper sends only `OPENAI_API_KEY` and, if present, `REPO_ADMIN_TOKEN` to tinyrobotcompany/Tempo. It never sources the file as shell code, prints values, or sends the PRIM key. The OpenAI key is tooling-only and never embedded in firmware.
@@ -51,19 +59,19 @@ The workflow always uses the built-in `github.token`. No separate GitHub App, ap
 
 ## Required checks — activation is separate from workflow files
 
-`.github/required-checks.json` lists the stable contexts for main. `Ensure Required Checks` maintains an active, strict ruleset and prohibits deletion/force-push. It creates no bypass actors and preserves existing restrictions. It needs a repository-scoped fine-grained `REPO_ADMIN_TOKEN` with Administration: write, stored as a GitHub Actions secret. This is separate from the OpenAI API key. Without it the configuration job fails visibly; YAML files alone do not enforce merging rules.
+`.github/required-checks.json` lists the stable contexts for main: `Required` and `Codex Review`. The list is authoritative. `Ensure Required Checks` sets exactly these required status checks (a removed or renamed check stops being required) in an active, strict ruleset, and prohibits deletion/force-push. It creates no bypass actors and preserves existing restrictions. It needs a repository-scoped fine-grained `REPO_ADMIN_TOKEN` with Administration: write, stored as a GitHub Actions secret. This is separate from the OpenAI API key. Without it the configuration job fails visibly; YAML files alone do not enforce merging rules.
 
 Alternatively a repository administrator can configure the listed required checks in GitHub Settings > Rules > Rulesets. Check names must match exactly. Initial merge and actual ruleset activation are pending until remote write/admin access is available.
 
 ## Releases and intentionally excluded template features
 
-A pushed `vX.Y.Z` tag runs full CI and security validation, verifies the commit belongs to main and matches firmware/CMakeLists.txt, then creates a **draft source release**. No binary with embedded credentials is uploaded, no device is flashed, and this is not OTA. Release preparation uses `python3 scripts/release.py prepare` to calculate the highest pending change-note bump and update the embedded firmware version and release history together. Tags must match that version and checked-in notes. See [Release strategy](RELEASING.md).
+A pushed `vX.Y.Z` tag runs full CI and security validation, verifies the commit belongs to main and matches firmware/CMakeLists.txt, then creates a **draft source release**. No binary with embedded credentials is uploaded, no device is flashed, and this is not OTA. Release preparation uses `node scripts/release.mjs prepare` to calculate the highest pending change-note bump and update the embedded firmware version and release history together. Tags must match that version and checked-in notes. See [Release strategy](RELEASING.md).
 
 Azure/IaC deployments, .NET, Swift app builds, TestFlight, project-board automation and quant/agent services are not applicable to this standalone firmware/browser project and are not copied. Device OTA remains a separate outstanding product requirement.
 
 ### Verified check contexts
 
-GitHub check-run names (queried from the commits/check-runs API on PR #1) are `CI Required`, `Security Audit Required`, `Branch Name`, and `PR Title (Conventional Commits)`. The workflow prefix shown in the PR interface is not part of these API names. Required contexts must match the API names, not the combined UI labels. `Codex Review` is the configured review job name and the initial bootstrap status context.
+The required check-run names are `Required` (the `CI` aggregate job) and `Codex Review`. The workflow prefix shown in the PR interface is not part of these API names. Required contexts must match the API names, not the combined UI labels. `Codex Review` is the configured review job name and the initial bootstrap status context.
 
 The release checkout explicitly fetches main with full history and tags. Validation peels both the event SHA and tag ref to commits, requires equality, and detaches at that commit before checking ancestry and release metadata.
 
