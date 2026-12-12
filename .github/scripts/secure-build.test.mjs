@@ -136,6 +136,7 @@ test('compile layers the profile and stops before building when the gate fails',
   const run = (command, args) => {
     const step = args.at(-1);
     calls.push(step === dir ? path.basename(args[0]) : step);
+    if (step === dir) assert.equal(command, process.execPath, 'the IDF security check runs with plain node');
     if (step === 'reconfigure') {
       const defaults = args.find((arg) => arg.startsWith('SDKCONFIG_DEFAULTS=')).split('=')[1].split(';');
       assert.deepEqual(defaults.map((file) => path.basename(file)), sb.PROFILE);
@@ -143,7 +144,7 @@ test('compile layers the profile and stops before building when the gate fails',
     }
   };
   assert.equal(sb.compileFirmware(build, { sdk: dir, run }), 1);
-  assert.deepEqual(calls, ['check-idf-security.py', 'reconfigure', 'build']);
+  assert.deepEqual(calls, ['check-idf-security.mjs', 'reconfigure', 'build']);
   calls.length = 0;
   assert.throws(() => sb.compileFirmware(build, { sdk: dir, run, required: { ...sb.REQUIRED, CONFIG_TEMPO_TEST_ONLY: 'y' } }),
     /CONFIG_TEMPO_TEST_ONLY/);

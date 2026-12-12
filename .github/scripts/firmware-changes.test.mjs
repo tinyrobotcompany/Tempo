@@ -12,7 +12,11 @@ const SCRIPT = fileURLToPath(new URL('./firmware-changes.mjs', import.meta.url))
 test('actual ESP32 build inputs are detected and unrelated paths are not', () => {
   for (const file of ['firmware/main/main.c', 'firmware/sdkconfig.defaults', 'firmware/CMakeLists.txt',
     'firmware/main/web/app.js', 'firmware/partitions.csv', 'firmware/dependencies.lock',
-    'scripts/ota-release.mjs', 'scripts/release.mjs', 'scripts/generate_transport_config.py'])
+    'scripts/ota-release.mjs', 'scripts/release.mjs', 'scripts/generate_transport_config.py',
+    // Scripts the ESP32-P4 Build job itself runs: a change to them must run that job.
+    'scripts/check-idf-security.mjs', 'scripts/check-transport-memory.mjs', 'scripts/secure-build.mjs',
+    'scripts/test-phone-tls-real.sh', 'scripts/test-identity-real.sh', 'tests/identity-chain-fixtures.mjs',
+    '.github/scripts/secure-build.test.mjs'])
     assert.equal(affectsFirmware(file), true, file);
   for (const file of ['README.md', 'docs/BOM.md', 'tests/test_core.c', '.github/workflows/ci.yaml',
     '.changeset/fix.md', 'scripts/ota-release.sh', 'firmware/README.md', 'firmware/build.log', 'firmware/build/app.bin',

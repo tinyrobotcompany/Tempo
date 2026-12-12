@@ -5,6 +5,10 @@ import { pathToFileURL } from 'node:url';
 
 const FIRMWARE_INPUTS_OUTSIDE_FIRMWARE = new Set([
   'scripts/ota-release.mjs', 'scripts/release.mjs', 'scripts/generate_transport_config.py',
+  // Scripts the ESP32-P4 Build job itself runs, so a change to one of them runs that job.
+  'scripts/check-idf-security.mjs', 'scripts/check-transport-memory.mjs', 'scripts/secure-build.mjs',
+  'scripts/test-phone-tls-real.sh', 'scripts/test-identity-real.sh', 'tests/identity-chain-fixtures.mjs',
+  '.github/scripts/secure-build.test.mjs',
 ]);
 
 export function affectsFirmware(path) {
