@@ -258,7 +258,15 @@ PR 10's template guard test fails if, in the compiled template:
   the backups container's immutability is not exactly 365 days with lifecycle
   delete at 366 days.
 
-**Verify in Phase 2**: the host uses `<hostId>/` prefixes in both containers.
+**Blocking gate at C1**, not only a check: the host must use `<hostId>/`
+prefixes in both containers, and live negative-access tests must pass. With
+`device-api`'s identity it must be impossible to list or read anything under
+`tempo-worker/` in `azure-webjobs-hosts` and `azure-webjobs-secrets` (so the
+worker's master and function keys stay out of reach), and to write
+`deploy-worker`. If any of these succeeds, or the host does not use the
+prefixes, C1 is rolled back and the fallback is separate host storage per app
+(a second dedicated account plus a private endpoint, about €6.55 a month),
+which needs Simon's decision before C2.
 
 The operator routes live **only on the worker app** (Q4). They are not
 registered in `device-api` at all, and a test fails if they ever appear in the
@@ -615,9 +623,11 @@ with the caller's Key Vault token. The bootstrap identity keeps Key Vault
 Secrets Officer, and the app holds no Officer rights.
 
 1. If `dns_credentials` is present, it must be exactly
-   `{key, secret}` with non-empty strings. Write `spaceship-credentials`.
+   `{key, secret}` with non-empty strings. Nothing is written yet.
 2. Directory `meta.termsOfService` must equal `accepted_terms`. Otherwise
-   refuse and change nothing further.
+   refuse and change nothing at all.
+   Only then, if present, write `spaceship-credentials`. (Python wrote it
+   before the terms check; this order is deliberately stricter.)
 3. Read `acme-account-key`. If absent, generate it with `RSA.Create(3072)`,
    export it with `ExportPkcs8PrivateKeyPem()`, and **store it before
    registering**, so a retry reuses it.
@@ -644,8 +654,7 @@ Tests (Application, with a fake ACME directory and a fake vault):
 - crash after the key is stored: the retry reuses the key;
 - legacy migration: a legacy staging URI satisfies `env=staging` and is
   ignored for `env=production`;
-- a terms mismatch writes nothing except the optional DNS credential, which
-  matches Python's order.
+- a terms mismatch writes nothing at all, not even the DNS credential.
 
 ### 3.5 Issuance cap below Let's Encrypt limits
 
@@ -890,8 +899,12 @@ checks the compiled template:
   2. run `dotnet publish` for `Tempo.Certificates.Api` and `Tempo.Certificates.Worker`
      (Release, `linux-x64`, deterministic, `ContinuousIntegrationBuild`);
   3. create `device-api.zip`, `worker.zip` and `SHA256SUMS`;
-  4. `upload-artifact` with **`retention-days: 90`**;
-  5. write the step summary: run ID and SHA-256.
+  4. publish `device-api.zip`, `worker.zip` and `SHA256SUMS` as assets of a
+     GitHub prerelease tagged `backend-package-<run id>` (`contents: write` on
+     this job only). Release assets do not expire, so every promoted package
+     stays available for rollback; the changeset `vX.Y.Z` releases are
+     unaffected;
+  5. write the step summary: run ID, tag and SHA-256.
 
   The build has no Azure access, so `scripts/certificate-image.sh` drops its
   `az acr build` path. Its Waveform guard moves to `backend/src`.
@@ -900,8 +913,8 @@ checks the compiled template:
   and `backendBuildRunId` in `main.bicep`.
 - `infrastructure-deploy.yaml` (code-deploy steps now mine), after
   `az deployment sub create`:
-  1. `actions/download-artifact` from `backendBuildRunId`, with
-     `actions: read`;
+  1. `gh release download backend-package-<backendBuildRunId>`, with
+     `contents: read`;
   2. **check that `SHA256SUMS` hashes to `backendPackageSha256` and that both
      zips match it**, and fail otherwise;
   3. `az functionapp deployment source config-zip` for each app with its own
@@ -915,8 +928,10 @@ checks the compiled template:
      - the expected function list of each app. The operator routes must be
        absent from device-api.
 
-  An artifact older than 90 days cannot be promoted. Build again and review the
-  new hash.
+  Rollback after C6a is a reviewed PR that sets `backendPackageSha256` and
+  `backendBuildRunId` back to the previous promoted package, whose release
+  assets are still there. Packages are never deleted while promoted or the
+  one before it.
 - `certificate-account.yaml` and `scripts/certificate-account.sh` are
   rewritten as the caller-token relay (1.4, 3.4):
   - OIDC login as the bootstrap identity, in environment `tempo-ca-bootstrap`;
@@ -966,7 +981,7 @@ not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 | Step | Change (reviewed PR, deployed by the pipeline) | Verification | Rollback |
 | --- | --- | --- | --- |
 | C0 | Operator bootstrap re-run for the new delegable role. **Done 2026-11-29: Simon registered the `Microsoft.Insights` resource provider** (it had been NotRegistered, while `Microsoft.Web`, `Microsoft.Storage`, `Microsoft.Network` and `Microsoft.ManagedIdentity` were already Registered; AiC verified it read-only afterwards). The pipeline identity cannot register providers, and the `FunctionAppLogs` diagnostic settings are `Microsoft.Insights/diagnosticSettings`, so without that registration the deployment would have failed with `MissingSubscriptionRegistration`, as the #54 deploy did. PR 10 adds a preview-step check that fails early, naming the provider. Subnet, blob PE and H3 storage merged | Bootstrap outputs, `what-if`, `az provider show -n Microsoft.Insights` returns Registered | revert |
-| C1 | Flex plan and app deployed, package deployed. `AzureWebJobs.DnsLane.Disabled`, `…DeviceLane.Disabled` and `…RegistryBackup.Disabled` set to `true`. Python api, worker and jobs still serve | `verify.sh` probes, `FunctionAppLogs` rows arrive, timers listed | revert the module |
+| C1 | Flex plan and app deployed, package deployed. `AzureWebJobs.DnsLane.Disabled`, `…DeviceLane.Disabled` and `…RegistryBackup.Disabled` set to `true`. Python api, worker and jobs still serve | `verify.sh` probes, `FunctionAppLogs` rows arrive, timers listed. **Blocking:** the host-prefix and negative-access tests (section 1.4, "Blocking gate at C1") pass | revert the module |
 | C2 | Simon adds the CNAME, `asuid` TXT (and CAA if needed). The PR adds the host binding and managed certificate on device-api | `https://enroll.tempo…/health` with a trusted chain. Root present in `esp_crt_bundle` | remove the binding. No firmware uses it yet |
 | C3 | Operator routes live. Simon runs CA bootstrap through the relay on staging (idempotent: reuses the account), then the factory smoke test with a test identity (decision 5) | `ca_account_ready ca=staging created=false`. Registry row present. Signed `status` to enroll returns 200 | the Python jobs still exist |
 | C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API stays as an unused fallback until C6a; no device is enrolled on it | Issuance and address change for the C3 smoke-test identity | timers disabled, worker `minReplicas: 1` |
