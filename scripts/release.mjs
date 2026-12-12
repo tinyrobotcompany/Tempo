@@ -31,6 +31,15 @@ const COMPATIBILITY = '## Compatibility and update status\n\n'
   + '- Record breaking changes, migration steps and known issues in the change notes before release.\n';
 
 const read = (file) => readFileSync(file, 'utf8');
+// Reads a file that may be absent, without a separate existence check that could race the read.
+const readOptional = (file) => {
+  try {
+    return read(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+};
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function versionTuple(value) {
@@ -98,8 +107,9 @@ function localDate() {
 
 function updateReadme(root, version) {
   const readme = path.join(root, 'README.md');
-  if (!existsSync(readme)) return;
-  writeFileSync(readme, read(readme)
+  const text = readOptional(readme);
+  if (text === null) return;
+  writeFileSync(readme, text
     .replace(/firmware-\d+\.\d+\.\d+-blue/g, `firmware-${version}-blue`)
     .replace(/Current firmware: \*\*\d+\.\d+\.\d+\*\*/g, `Current firmware: **${version}**`));
 }
@@ -113,8 +123,8 @@ export function prepare(root, today) {
   const stamp = today || localDate();
   const dest = path.join(root, 'docs/releases', `${next}.md`);
   const changelog = path.join(root, 'CHANGELOG.md');
-  const old = existsSync(changelog) ? read(changelog) : CHANGELOG_HEADER;
-  if (existsSync(dest) || new RegExp(`^## ${escapeRegExp(next)}\\b`, 'm').test(old)) {
+  const old = readOptional(changelog) ?? CHANGELOG_HEADER;
+  if (readOptional(dest) !== null || new RegExp(`^## ${escapeRegExp(next)}\\b`, 'm').test(old)) {
     throw new Error(`Release notes already exist for ${next}; refusing overwrite`);
   }
   if (!old.startsWith(CHANGELOG_HEADER)) throw new Error('Unexpected changelog format');
@@ -122,7 +132,7 @@ export function prepare(root, today) {
   const body = `Prepared: ${stamp}\n\n${changes}\n\n${COMPATIBILITY}`;
   // All validation precedes edits. Git provides the reviewable preparation diff.
   mkdirSync(path.dirname(dest), { recursive: true });
-  writeFileSync(dest, `# Tempo ${next}\n\n${body}`);
+  writeFileSync(dest, `# Tempo ${next}\n\n${body}`, { flag: 'wx' });
   writeFileSync(changelog, `${CHANGELOG_HEADER}\n## ${next} — ${stamp}\n\n${body}\n`
     + old.slice(CHANGELOG_HEADER.length).trimStart());
   writeFileSync(cmake, text.replace(VERSION, `project(weather_station VERSION ${next})`));
