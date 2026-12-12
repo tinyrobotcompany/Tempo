@@ -3,8 +3,12 @@
 import fs from 'fs';
 import process from 'process';
 import {
+  assertSkippedLockFilesWithinLimits,
   buildSystemPrompt,
   buildUserPrompt,
+  excludeLockFiles,
+  renderSkippedLockFiles,
+  renderSkippedLockFilesNote,
   buildOpenAiErrorDiagnostics,
   buildOpenAiReviewRequestPayload,
   buildOpenAiResponseDiagnostics,
@@ -96,8 +100,11 @@ const diffResponse = await githubRequest(`/repos/${owner}/${repo}/pulls/${pr.num
     },
   });
 
-let diff = await diffResponse.text();
-let diffTruncated = false;
+// Lock files are skipped (engineering standard §7) and listed in the review; the limit applies to the rest.
+const { diff: reviewedDiff, excluded: skippedLockFiles } = excludeLockFiles(await diffResponse.text());
+assertSkippedLockFilesWithinLimits(skippedLockFiles);
+const diff = reviewedDiff + renderSkippedLockFilesNote(skippedLockFiles);
+const diffTruncated = false;
 if (diff.length > maxDiffChars) {
   throw new Error('PR diff exceeds the review limit. Split the PR; partial review cannot pass.');
 }
@@ -148,7 +155,7 @@ if (openAiPayload.status !== 'completed' || !extractedReviewBody || !structurall
 }
 const reviewBody = extractedReviewBody;
 await assertCurrentHead();
-const taggedBody = `${codexReviewMarker}\n## Codex Code Review\n\n${reviewBody}`;
+const taggedBody = `${codexReviewMarker}\n## Codex Code Review\n\n${reviewBody}${renderSkippedLockFiles(skippedLockFiles)}`;
 
 await githubRequest(`/repos/${owner}/${repo}/pulls/${pr.number}/reviews`, {
   method: 'POST',

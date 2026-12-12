@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -8,6 +9,102 @@ const RUBRIC_FILE_MAP = {
   cleanCode: 'clean-code.md',
   cleanArchitecture: 'clean-architecture.md',
 };
+
+// Generated dependency lock files are not sent for review: one can exceed the review
+// limit on its own and cannot be split (engineering standard §7). Dependency risk is covered by the
+// security audit and Dependabot instead.
+const LOCK_FILE_NAMES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'packages.lock.json']);
+
+/** Undoes Git's C-style quoting of a path, e.g. "a/caf\303\251" becomes a/café. */
+function unquoteGitPath(raw) {
+  if (!raw.startsWith('"') || !raw.endsWith('"')) return raw;
+  const escapes = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  const bytes = [];
+  for (let i = 1; i < raw.length - 1; i++) {
+    if (raw[i] !== '\\') { bytes.push(...Buffer.from(raw[i], 'utf8')); continue; }
+    const next = raw[++i];
+    if (/[0-7]/.test(next)) { bytes.push(parseInt(raw.slice(i, i + 3), 8)); i += 2; } else bytes.push(escapes[next] ?? next.charCodeAt(0));
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+/** Old and new path of one diff section, from its ---/+++ and rename/copy lines, else its header. */
+function sectionPaths(section) {
+  let oldPath; let newPath;
+  for (const line of section.split('\n')) {
+    if (line.startsWith('@@')) break;
+    const marker = line.match(/^(---|\+\+\+) (.*?)\t?$/);
+    if (marker && marker[2] !== '/dev/null') {
+      const file = unquoteGitPath(marker[2]).replace(/^[ab]\//, '');
+      if (marker[1] === '---') oldPath = file; else newPath = file;
+    }
+    const moved = line.match(/^(?:rename|copy) (from|to) (.*)$/);
+    if (moved) { if (moved[1] === 'from') oldPath = unquoteGitPath(moved[2]); else newPath = unquoteGitPath(moved[2]); }
+  }
+  if (oldPath || newPath) return { oldPath, newPath };
+  // No ---/+++ lines (for example a mode change): the header names the same path twice.
+  const rest = section.slice('diff --git '.length, section.indexOf('\n') < 0 ? undefined : section.indexOf('\n'));
+  const quoted = rest.match(/^("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)$/);
+  if (quoted) return { oldPath: unquoteGitPath(quoted[1]).replace(/^a\//, ''), newPath: unquoteGitPath(quoted[2]).replace(/^b\//, '') };
+  const half = (rest.length - 5) / 2;
+  return { newPath: rest.slice(2, 2 + half) };
+}
+
+/** Splits a unified diff into per-file sections, removing sections whose every path is a lock file. */
+export function excludeLockFiles(diff) {
+  const starts = [...diff.matchAll(/^diff --git /gm)];
+  if (starts.length === 0) return { diff, excluded: [] };
+  const kept = [diff.slice(0, starts[0].index)];
+  const excluded = [];
+  starts.forEach((match, i) => {
+    const section = diff.slice(match.index, i + 1 < starts.length ? starts[i + 1].index : diff.length);
+    const { oldPath, newPath } = sectionPaths(section);
+    // Skip only when every named path is a lock file, so a rename to or from another file is still reviewed.
+    const paths = [oldPath, newPath].filter(Boolean);
+    if (paths.length > 0 && paths.every((p) => LOCK_FILE_NAMES.has(path.posix.basename(p)))) {
+      excluded.push({ path: newPath ?? oldPath, characters: section.length, sha256: createHash('sha256').update(section).digest('hex') });
+    } else {
+      kept.push(section);
+    }
+  });
+  return { diff: kept.join(''), excluded };
+}
+
+const MAX_SKIPPED_LOCK_FILES = 50;
+const MAX_SKIPPED_PATH_CHARACTERS = 5000;
+
+/** Keeps the skipped-files note and the posted list small; beyond the bounds the review fails closed. */
+export function assertSkippedLockFilesWithinLimits(excluded) {
+  if (excluded.length > MAX_SKIPPED_LOCK_FILES) {
+    throw new Error(`The PR changes ${excluded.length} lock files; at most ${MAX_SKIPPED_LOCK_FILES} can be skipped. Split the PR.`);
+  }
+  const characters = excluded.reduce((sum, f) => sum + f.path.length, 0);
+  if (characters > MAX_SKIPPED_PATH_CHARACTERS) {
+    throw new Error('Skipped lock-file paths exceed 5,000 characters. Split the PR.');
+  }
+}
+
+/** The note telling the model which lock files were skipped. Paths are JSON strings, so a
+ * newline or other control character in a path cannot add text to the prompt. */
+export function renderSkippedLockFilesNote(excluded) {
+  if (excluded.length === 0) return '';
+  return `\n[Not sent for review (lock files), as JSON strings: ${JSON.stringify(excluded.map((f) => f.path))}]`;
+}
+
+/** A Markdown code span that the path cannot close early. */
+function codeSpan(text) {
+  const safe = text.replace(/[\u0000-\u001f]/g, '?');
+  const longest = Math.max(0, ...(safe.match(/`+/g) || []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  return fence + safe + fence;
+}
+
+/** Markdown listing the lock files that were not sent for review. */
+export function renderSkippedLockFiles(excluded) {
+  if (excluded.length === 0) return '';
+  const lines = excluded.map((f) => `- ${codeSpan(f.path)}: ${f.characters} characters of diff, SHA-256 \`${f.sha256}\``);
+  return `\n\n### Lock files not sent for review\n\nDependency risk is covered by the security audit (npm audit, dotnet vulnerable-package check) and Dependabot.\n\n${lines.join('\n')}`;
+}
 
 export function isDependabotPr(pr, actor = '') {
   const author = pr?.user?.login || '';
