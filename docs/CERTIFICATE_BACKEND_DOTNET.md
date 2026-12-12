@@ -214,6 +214,14 @@ The fix is path isolation:
   limiting blob paths to its own host ID prefix. This is the same conditioned
   assignment pattern #56 uses for delete-denied backups.
 
+PR 10's template guard test fails if, in the compiled template:
+
+- an identity assigned to an app holds Table Data Contributor on
+  `DeviceRegistry`;
+- an app's `AzureWebJobsStorage__clientId` is not one of its own identities,
+  or `device-api` is assigned `worker` or `backup`;
+- the `backup` assignment lacks the condition denying blob read and delete.
+
 **Verify in Phase 2**: the host uses `<hostId>/` prefixes in both containers.
 
 The operator routes live **only on the worker app** (Q4). They are not
@@ -302,7 +310,9 @@ App settings mirror today's environment variables: `TABLE_ENDPOINT`,
 `DEVICE_SUFFIX`, `KEY_VAULT_URL`, `DNS_DOMAIN`, `ACME_ENVIRONMENT`, plus the
 client IDs per identity. Host storage is set with
 `AzureWebJobsStorage__blobServiceUri`, `__credential=managedidentity` and
-`__clientId=<worker>`.
+`__clientId` set per app to an identity that app holds: `<api>` on
+`device-api`, `<worker>` on `worker`. `device-api` is never assigned the
+`worker` identity.
 
 Hardening:
 
@@ -762,15 +772,18 @@ It registers a dedicated test identity, then sends signed `status` requests to
 | `ops.bicep` (Agent 4, cross-component) | Alert queries also read `FunctionAppLogs` (section 8) |
 
 **Role assignments after cutover.** No runtime identity gains registry write,
-Key Vault Officer or backup read.
+Key Vault Officer or backup read. Table roles are scoped per table, as
+`data.bicep` already does today.
 
 | Principal | Scope | Role | Held by app? |
 | --- | --- | --- | --- |
-| api | `DeviceRegistry`, `DeviceState` | Table Data Reader, Table Data Contributor. **No Key Vault role** | yes (device-api) |
-| worker | same + Key Vault | same + Secrets User | yes (worker) |
+| api | `DeviceRegistry` | Table Data Reader (read only) | yes (device-api) |
+| api | `DeviceState` | Table Data Contributor. **No Key Vault role** | yes (device-api) |
+| worker | `DeviceRegistry` | Table Data Reader (read only) | yes (worker) |
+| worker | `DeviceState`; Key Vault | Table Data Contributor; Secrets User | yes (worker) |
 | api | `deploy-device-api`; `azure-webjobs-hosts` and `azure-webjobs-secrets` with path condition `tempo-device-api/` | Storage Blob Data Owner | yes (device-api) |
 | worker | `deploy-worker`; the host containers with path condition `tempo-worker/` | Storage Blob Data Owner | yes (worker) |
-| backup | `DeviceRegistry`; backups container | Table Data Reader; Blob Data Contributor with delete denied | yes (worker) |
+| backup | `DeviceRegistry`; backups container | Table Data Reader; Blob Data Contributor with an ABAC condition denying blob read and delete, so it can only create new backups | yes (worker) |
 | factory | `DeviceRegistry` | Table Data Contributor | **no** (caller token) |
 | bootstrap | Key Vault | Secrets Officer | **no** (caller token) |
 | restore | backups container; `DeviceRegistry` | Blob Data Reader; Table Data Contributor | **no** (caller token) |
