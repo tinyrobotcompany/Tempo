@@ -9,7 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const TOOLS = ['cc', 'cmake', 'node', 'python3', 'python3.14', 'openssl', 'actionlint'];
+const TOOLS = ['cc', 'cmake', 'node', 'python3.14', 'openssl', 'actionlint'];
 
 function fakeBin(t, tools) {
   const bin = mkdtempSync(path.join(os.tmpdir(), 'tempo-preflight-'));

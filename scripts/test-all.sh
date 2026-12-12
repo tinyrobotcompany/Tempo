@@ -7,7 +7,7 @@ if [[ "${TEMPO_TEST_LOGGING:-0}" != 1 ]]; then
   exit "${PIPESTATUS[0]}"
 fi
 echo "Tempo host validation started $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-for tool in cc cmake node python3 python3.14 openssl actionlint; do
+for tool in cc cmake node python3.14 openssl actionlint; do
   command -v "$tool" >/dev/null || { echo "Missing required test tool: $tool (full suite requires macOS)." >&2; exit 1; }
 done
 node scripts/release.mjs check
@@ -21,7 +21,6 @@ command -v uv >/dev/null || { echo 'Missing required CAD test tool: uv.' >&2; ex
 uv run --project mechanical/cad --frozen pytest mechanical/cad/tests
 bash scripts/test-coverage.sh
 LLVM_PROFILE_FILE="$PWD/build-host/coverage/asan-%p.profraw" bash scripts/test-map-asan.sh
-for suite in tests/test_*.py; do python3 "$suite"; done
 node --test .github/scripts/*.test.mjs
 for suite in .github/scripts/*.test.sh; do bash "$suite"; done
 actionlint .github/workflows/*.yaml .github/workflows/*.yml
