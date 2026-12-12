@@ -167,7 +167,10 @@ function testAuthority(dir) {
   const openssl = (...args) => {
     const result = spawnSync('openssl', args, { cwd: dir, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
   };
+  // macOS ships LibreSSL as `openssl`; its certificates fail Node's TLS verification.
+  assert.match(openssl('version'), /^OpenSSL ([3-9]|[1-9]\d)\./, 'the TLS tests need OpenSSL 3 or later as openssl on PATH');
   const ec = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes'];
   openssl('req', '-x509', ...ec, '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '1', '-subj', '/CN=Tempo Test CA',
     '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign');
