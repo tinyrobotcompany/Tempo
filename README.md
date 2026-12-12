@@ -40,7 +40,7 @@ The build wrapper prefers an SDK checkout at `.artifacts/esp-idf`, or an explici
 ```sh
 ./scripts/idf.sh build
 # After flashing, provision the PRIM key once (see docs/OTA.md):
-python3 scripts/provision-transport-key.py
+node scripts/provision-transport-key.mjs
 ```
 
 Follow [development instructions](docs/DEVELOPMENT.md) for initial flashing, hardware configuration and host tests.

@@ -412,7 +412,7 @@ encrypted and starts empty. Re-enter everything on the device:
 - **Wi-Fi:** on the touchscreen, open Settings, then Wi-Fi / time, and enter the network and password.
 - **Settings:** clock style, brightness, colours and view rotation, on the touchscreen.
 - **Phone pairing and location:** follow `docs/IPHONE_SETUP.md`.
-- **PRIM transport key:** after pairing, run `python3 scripts/provision-transport-key.py`
+- **PRIM transport key:** after pairing, run `node scripts/provision-transport-key.mjs`
   (see `docs/OTA.md`). Read the key from your private `.env`; never type it into a log or a commit.
 
 The old backup does not help here. It is plaintext and cannot be restored onto

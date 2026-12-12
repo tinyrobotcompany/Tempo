@@ -25,7 +25,7 @@ The application no longer reads `.env` at compile time. `transport_config.h` and
 After installing the bootstrap, scan its current setup QR and save the key in **Transport API access**, or use the existing private `.env` once:
 
 ```sh
-python3 scripts/provision-transport-key.py --env /absolute/path/to/private/.env
+node scripts/provision-transport-key.mjs --env /absolute/path/to/private/.env
 ```
 
 The script prompts for the current QR URL without echo, requires HTTPS with certificate verification, rejects redirects and never prints the key or pairing token. The phone endpoint requires the current paired bearer token, accepts bounded JSON, commits before confirming, never returns the key, and clears the input after a successful save. Empty key via the provisioning API removes it. A successful save means persistence, not provider acceptance; the transport refresh tests provider access and shows missing/denied status.
