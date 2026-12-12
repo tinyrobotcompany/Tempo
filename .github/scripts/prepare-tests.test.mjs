@@ -287,3 +287,22 @@ test('a Node.js without zlib.crc32 (before 22.2) is refused with a clear message
   assert.throws(() => requireCrc32({}, 'v22.1.0'),
     { message: 'Tempo test preparation needs Node.js 22.2 or later (found v22.1.0).' });
 });
+
+test('a corrupt later member leaves the existing dependency folder untouched', () => {
+  const dir = workspace();
+  try {
+    const bytes = zip([['a.c', 'first'], ['b.c', 'second']]);
+    bytes[30 + 3 + 'first'.length + 30 + 3] ^= 0xff; // flip a byte of b.c; its CRC no longer matches
+    const archive = path.join(dir, 'later.zip');
+    writeFileSync(archive, bytes);
+    const dep = { name: 'library', archive: true, sha256: digest(archive) };
+    const target = path.join(dir, 'out');
+    mkdirSync(target);
+    writeFileSync(path.join(target, 'kept.c'), 'previous');
+    assert.throws(() => restore(dep, archive, target), /CRC/);
+    assert.equal(readFileSync(path.join(target, 'kept.c'), 'utf8'), 'previous');
+    assert.equal(existsSync(path.join(target, 'a.c')), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

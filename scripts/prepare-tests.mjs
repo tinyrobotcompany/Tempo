@@ -120,11 +120,14 @@ export function restore(dep, blob, target) {
     if (!isInside(root, destination)) throw new Error('Unsafe archive member');
     files.push([entry, destination]);
   }
+  // Decompress and CRC-check every member before touching the target, so a corrupt member
+  // leaves the previous dependency folder intact.
+  const contents = files.map(([entry, destination]) => [destination, entry.read()]);
   // Clear only this generated dependency to prevent stale source files.
   rmSync(root, { recursive: true, force: true });
-  for (const [entry, destination] of files) {
+  for (const [destination, data] of contents) {
     mkdirSync(path.dirname(destination), { recursive: true });
-    writeFileSync(destination, entry.read());
+    writeFileSync(destination, data);
   }
 }
 
