@@ -283,7 +283,7 @@ internal sealed class ScriptedIssuer(Func<IIssuanceProgress, Task<IssuedCertific
     public static ScriptedIssuer Issuing(string chain = "chain") =>
         new(async progress =>
         {
-            await progress.RecordChallengeAsync("current", CancellationToken.None);
+            await progress.RecordChallengeAsync(TestDevice.CurrentChallenge, CancellationToken.None);
             await progress.ChargeAsync(CancellationToken.None);
             return new IssuedCertificate(chain, TestDevice.Now + 10000, TestDevice.Now + 20000);
         });
