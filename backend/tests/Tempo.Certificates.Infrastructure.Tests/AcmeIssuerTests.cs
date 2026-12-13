@@ -141,6 +141,28 @@ public sealed class AcmeIssuerTests
     }
 
     [Fact]
+    public async Task A_name_the_ca_never_validates_times_out_after_90_seconds_without_a_charge()
+    {
+        acme.PendingAuthorizationPolls = int.MaxValue;
+
+        var failure = await Assert.ThrowsAsync<TimeoutException>(Issue);
+
+        Assert.Equal("acme_validation_timeout", failure.Message);
+        Assert.DoesNotContain("charge", events);
+    }
+
+    [Fact]
+    public async Task A_slow_validation_still_leaves_finalize_its_full_90_seconds()
+    {
+        acme.PendingAuthorizationPolls = 40;
+        acme.ProcessingOrderPolls = 40;
+
+        var issued = await Issue();
+
+        Assert.Equal(acme.Chain, issued.Certificate);
+    }
+
+    [Fact]
     public async Task An_invalid_csr_is_refused_before_contacting_the_ca()
     {
         await Assert.ThrowsAsync<RejectedRequestException>(() => Issuer().IssueAsync(Name, "not a csr", new Progress(events), Token));
