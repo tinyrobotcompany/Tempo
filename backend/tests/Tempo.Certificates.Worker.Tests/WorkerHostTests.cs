@@ -66,6 +66,16 @@ public sealed class WorkerHostTests
         Assert.NotNull(ActivatorUtilities.CreateInstance<LaneFunctions>(provider));
     }
 
+    [Fact]
+    public void The_program_builds_the_isolated_worker_pipeline_with_the_lane_timers()
+    {
+        using var host = WorkerHost.Build([.. Settings.Select(setting => "--" + setting.Key + "=" + setting.Value)]);
+
+        Assert.NotNull(host.Services.GetRequiredService<IFunctionActivator>());
+        Assert.NotNull(host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<WorkerOptions>>().Value);
+        Assert.NotNull(ActivatorUtilities.CreateInstance<LaneFunctions>(host.Services));
+    }
+
     [Theory]
     [InlineData("TABLE_ENDPOINT", "https://sttempo.blob.core.windows.net")]
     [InlineData("KEY_VAULT_URL", "http://kv-tempo.vault.azure.net/")]
