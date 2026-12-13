@@ -47,6 +47,11 @@
           "System.Memory.Data": "10.0.10"
         }
       },
+      "BouncyCastle.Cryptography": {
+        "type": "Transitive",
+        "resolved": "2.7.0",
+        "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
       "Microsoft.ApplicationInsights": {
         "type": "Transitive",
         "resolved": "2.23.0",
@@ -294,6 +299,8 @@
         "dependencies": {
           "Azure.Data.Tables": "[12.13.0, )",
           "Azure.Security.KeyVault.Secrets": "[4.12.0, )",
+          "Certes": "[4.1.0, )",
+          "DnsClient": "[1.8.0, )",
           "Tempo.Certificates.Application": "[1.0.0, )",
           "Tempo.Certificates.Domain": "[1.0.0, )"
         }
@@ -315,6 +322,21 @@
         "dependencies": {
           "Azure.Core": "1.64.0"
         }
+      },
+      "Certes": {
+        "type": "CentralTransitive",
+        "requested": "[4.1.0, )",
+        "resolved": "4.1.0",
+        "contentHash": "xlkcd2hCg397+bCUOvFWqXbPqsHW+WMYZTVutFfQT+04y5asJysCZbIOGnaa8E6PptBBzR+E+e8UZSFj9XlnDw==",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.7.0"
+        }
+      },
+      "DnsClient": {
+        "type": "CentralTransitive",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "RRwtaCXkXWsx0mmsReGDqCbRLtItfUbkRJlet1FpdciVhyMGKcPd57T1+8Jki9ojHlq9fntVhXQroOOgRak8DQ=="
       },
       "Microsoft.Extensions.Logging.Abstractions": {
         "type": "CentralTransitive",

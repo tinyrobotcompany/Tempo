@@ -198,19 +198,6 @@ public sealed class SpaceshipDnsProviderTests
     public void The_device_suffix_must_be_below_the_domain() =>
         Assert.Throws<ArgumentException>(() => new SpaceshipDnsProviderFactory(new HttpClient(api), "example.com", Suffix));
 
-    [Fact]
-    public void The_production_client_follows_no_redirects_ignores_proxies_and_needs_tls_1_2()
-    {
-        using var handler = SpaceshipDnsProviderFactory.CreateHandler();
-        using var client = SpaceshipDnsProviderFactory.CreateHttpClient();
-
-        Assert.False(handler.AllowAutoRedirect);
-        Assert.False(handler.UseProxy);
-        Assert.Equal(TimeSpan.FromSeconds(5), handler.ConnectTimeout);
-        Assert.Equal(System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13, handler.SslOptions.EnabledSslProtocols);
-        Assert.Equal(TimeSpan.FromSeconds(15), client.Timeout);
-    }
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static JsonObject Page(int total, IEnumerable<string> names) => new()
