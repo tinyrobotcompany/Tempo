@@ -48,4 +48,10 @@ public static partial class CertificateEvents
 
     [LoggerMessage(EventId = 11, Level = LogLevel.Warning, Message = "nonce_cleanup_budget_reached limit={Limit}")]
     public static partial void NonceCleanupBudgetReached(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 12, Level = LogLevel.Information, Message = "operator_step_completed step={Step}")]
+    public static partial void OperatorStepCompleted(ILogger logger, string step);
+
+    [LoggerMessage(EventId = 13, Level = LogLevel.Warning, Message = "operator_step_failed step={Step}")]
+    public static partial void OperatorStepFailed(ILogger logger, string step);
 }

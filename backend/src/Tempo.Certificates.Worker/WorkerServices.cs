@@ -32,7 +32,14 @@ public static class WorkerServices
                 ? parsed
                 : throw new InvalidOperationException("FLEET_ISSUANCE_LIMIT must be 1 to 45.")
             : 40;
-        var dns = new SpaceshipDnsProviderFactory(OutboundHttp.CreateClient(), Required(configuration, "DNS_DOMAIN"), Required(configuration, "DEVICE_SUFFIX"));
+        var operators = new OperatorOptions(
+            Required(configuration, "OPERATOR_HOST"),
+            Required(configuration, "OPERATOR_TENANT_ID"),
+            Required(configuration, "OPERATOR_REPOSITORY_ID"),
+            Required(configuration, "OPERATOR_REPOSITORY_OWNER_ID"));
+        var factoryPrincipal = Required(configuration, "FACTORY_PRINCIPAL_ID");
+        var suffix = Required(configuration, "DEVICE_SUFFIX");
+        var dns = new SpaceshipDnsProviderFactory(OutboundHttp.CreateClient(), Required(configuration, "DNS_DOMAIN"), suffix);
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(provider => provider.GetRequiredService<ILoggerFactory>().CreateLogger("tempo.certificates"));
@@ -48,6 +55,14 @@ public static class WorkerServices
             acmeEnvironment,
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger>()));
+        services.AddSingleton(provider => new OperatorEndpoint(
+            operators,
+            new GitHubApprovalVerifier(OutboundHttp.CreateClient(), provider.GetRequiredService<TimeProvider>()).VerifyAsync,
+            new ApprovalLedger(AzureClients.State(tables, credential)).ClaimAsync,
+            provider.GetRequiredService<ILogger>()));
+        services.AddSingleton(provider => new FactoryStep(
+            caller => new OperatorRegistry(AzureClients.Registry(tables, caller)), suffix, factoryPrincipal, operators, provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<OperatorFunctions>();
         services.AddSingleton(provider => new LaneFunctions(provider.GetRequiredService<WorkerCycle>().RunAsync));
         return services;
     }
