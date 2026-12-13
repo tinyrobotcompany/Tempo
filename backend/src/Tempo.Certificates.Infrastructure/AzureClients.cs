@@ -1,0 +1,45 @@
+using Azure.Core;
+using Azure.Core.Pipeline;
+using Azure.Data.Tables;
+using Azure.Security.KeyVault.Secrets;
+using Microsoft.Extensions.Logging;
+
+namespace Tempo.Certificates.Infrastructure;
+
+/// <summary>
+/// Azure SDK clients as design section 3 sets them (mirroring the Python
+/// <c>logging_enable=False</c>, <c>retry_total=2</c> and timeouts), reached
+/// only at the expected Azure HTTPS endpoints.
+/// </summary>
+public static class AzureClients
+{
+    public static T Configure<T>(T options)
+        where T : ClientOptions
+    {
+        options.Diagnostics.IsLoggingEnabled = false;
+        options.Diagnostics.IsDistributedTracingEnabled = false;
+        options.Retry.MaxRetries = 2;
+        options.Retry.NetworkTimeout = TimeSpan.FromSeconds(15);
+        options.Transport = new HttpClientTransport(OutboundHttp.CreateHandler());
+        return options;
+    }
+
+    /// <summary>The endpoint, if it is an Azure HTTPS Table endpoint; checked at start-up.</summary>
+    public static Uri TableEndpoint(string endpoint) => Endpoint(endpoint, ".table.core.windows.net", "TABLE_ENDPOINT");
+
+    /// <summary>The <c>DeviceState</c> and <c>DeviceRegistry</c> tables at an Azure HTTPS Table endpoint.</summary>
+    public static TableDeviceStore TableStore(string endpoint, TokenCredential credential, ILogger logger)
+    {
+        var service = new TableServiceClient(TableEndpoint(endpoint), credential, Configure(new TableClientOptions()));
+        return new TableDeviceStore(service.GetTableClient("DeviceState"), service.GetTableClient("DeviceRegistry"), logger);
+    }
+
+    public static KeyVaultSecretSource SecretSource(string url, TokenCredential credential) =>
+        new(new SecretClient(Endpoint(url, ".vault.azure.net", "KEY_VAULT_URL"), credential, Configure(new SecretClientOptions())));
+
+    private static Uri Endpoint(string value, string hostSuffix, string setting) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            && uri.Host.EndsWith(hostSuffix, StringComparison.Ordinal)
+            ? uri
+            : throw new InvalidOperationException(setting + " must be an Azure HTTPS endpoint ending in " + hostSuffix + ".");
+}
