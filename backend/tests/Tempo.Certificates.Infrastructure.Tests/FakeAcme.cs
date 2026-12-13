@@ -38,6 +38,12 @@ internal sealed class FakeAcme(RSA accountKey, string host) : HttpMessageHandler
 
     public string ChallengeStatus { get; set; } = "valid";
 
+    /// <summary>How many authorization polls after the answer still report pending.</summary>
+    public int PendingAuthorizationPolls { get; set; }
+
+    /// <summary>How many order polls after finalize still report processing.</summary>
+    public int ProcessingOrderPolls { get; set; }
+
     public string OrderStatusAfterFinalize { get; set; } = "valid";
 
     /// <summary>Authorization identifiers the new order lists; defaults to the requested name.</summary>
@@ -117,7 +123,7 @@ internal sealed class FakeAcme(RSA accountKey, string host) : HttpMessageHandler
                 created.Headers.Location = new Uri(host + "/acme/order/1");
                 return created;
             case "/acme/order/1":
-                return Json(HttpStatusCode.OK, Order(FinalizedCsr is null ? "ready" : OrderStatusAfterFinalize));
+                return Json(HttpStatusCode.OK, Order(FinalizedCsr is null ? "ready" : ProcessingOrderPolls-- > 0 ? "processing" : OrderStatusAfterFinalize));
             case "/acme/order/1/finalize":
                 FinalizedCsr = (string)payload!["csr"]!;
                 return Json(HttpStatusCode.OK, Order("processing"));
@@ -135,9 +141,10 @@ internal sealed class FakeAcme(RSA accountKey, string host) : HttpMessageHandler
                 return WithNonce(chain);
             default:
                 var index = int.Parse(path["/acme/authz/".Length..], System.Globalization.CultureInfo.InvariantCulture);
+                var pending = ChallengeAnswered && PendingAuthorizationPolls-- > 0;
                 return Json(HttpStatusCode.OK, new JsonObject
                 {
-                    ["status"] = ChallengeAnswered && ChallengeStatus == "valid" ? "valid" : ChallengeAnswered && ChallengeStatus == "invalid" ? "invalid" : "pending",
+                    ["status"] = pending ? "pending" : ChallengeAnswered && ChallengeStatus == "valid" ? "valid" : ChallengeAnswered && ChallengeStatus == "invalid" ? "invalid" : "pending",
                     ["identifier"] = new JsonObject { ["type"] = "dns", ["value"] = Authorizations![index] },
                     ["challenges"] = new JsonArray(
                         new JsonObject { ["type"] = "http-01", ["url"] = host + "/acme/chall/0", ["token"] = "http-token", ["status"] = "pending" },

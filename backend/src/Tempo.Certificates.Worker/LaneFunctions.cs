@@ -8,14 +8,14 @@ namespace Tempo.Certificates.Worker;
 /// <c>DeviceLane</c> never holds back address changes in <c>DnsLane</c>. A timer
 /// is not re-triggered while it runs, as the Python loop cycled then slept.
 /// </summary>
-public sealed class LaneFunctions(Func<string, CancellationToken, Task> run)
+public sealed class LaneFunctions(ILaneCycle cycle)
 {
     [Function("DnsLane")]
     public Task DnsLane([TimerTrigger("*/30 * * * * *")] TimerInfo timer, CancellationToken cancellationToken) =>
-        run(Application.DeviceLane.Dns, cancellationToken);
+        cycle.RunAsync(Application.DeviceLane.Dns, cancellationToken);
 
     /// <summary>Every 60 s (decided Q2), which keeps the app within the monthly free grant.</summary>
     [Function("DeviceLane")]
     public Task DeviceLane([TimerTrigger("0 * * * * *")] TimerInfo timer, CancellationToken cancellationToken) =>
-        run(Application.DeviceLane.Device, cancellationToken);
+        cycle.RunAsync(Application.DeviceLane.Device, cancellationToken);
 }

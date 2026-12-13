@@ -66,8 +66,7 @@ public static class WorkerServices
             caller => new OperatorRegistry(AzureClients.Registry(tables, caller)), suffix, factoryPrincipal, operators, provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton(provider => new CaAccountStep(
             caller => new KeyVaultBootstrapVault(AzureClients.Vault(vaultUrl, caller)), new CertesRegistrar(OutboundHttp.CreateClient()), bootstrapPrincipal, operators, provider.GetRequiredService<ILogger>()));
-        services.AddSingleton<OperatorFunctions>();
-        services.AddSingleton(provider => new LaneFunctions(provider.GetRequiredService<WorkerCycle>().RunAsync));
+        services.AddSingleton<ILaneCycle>(provider => provider.GetRequiredService<WorkerCycle>());
         return services;
     }
 

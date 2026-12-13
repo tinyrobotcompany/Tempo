@@ -53,7 +53,7 @@ public sealed class WorkerHostTests
     public async Task The_factory_route_answers_through_the_relay_with_no_store()
     {
         using var provider = Services(Settings);
-        var functions = provider.GetRequiredService<OperatorFunctions>();
+        var functions = ActivatorUtilities.CreateInstance<OperatorFunctions>(provider);
         var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
         context.Request.Method = "POST";
         context.Request.Host = new Microsoft.AspNetCore.Http.HostString("enroll.tempo.tinyrobotcompany.io");
@@ -74,7 +74,7 @@ public sealed class WorkerHostTests
     {
         var entered = new TaskCompletionSource();
         var addressDone = new TaskCompletionSource();
-        var lanes = new LaneFunctions(async (lane, _) =>
+        var lanes = new LaneFunctions(new Lanes(async (lane, _) =>
         {
             if (lane == DeviceLane.Device)
             {
@@ -86,7 +86,7 @@ public sealed class WorkerHostTests
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
                 addressDone.SetResult();
             }
-        });
+        }));
 
         await Task.WhenAll(Task.Run(() => lanes.DeviceLane(null!, Token), Token), Task.Run(() => lanes.DnsLane(null!, Token), Token));
 
@@ -99,7 +99,8 @@ public sealed class WorkerHostTests
         using var provider = Services(Settings);
 
         Assert.NotNull(provider.GetRequiredService<WorkerCycle>());
-        Assert.NotNull(provider.GetRequiredService<LaneFunctions>());
+        // The Functions host builds function classes with ActivatorUtilities, never from a registration.
+        Assert.NotNull(ActivatorUtilities.CreateInstance<LaneFunctions>(provider));
     }
 
     [Theory]
@@ -138,5 +139,10 @@ public sealed class WorkerHostTests
         services.AddLogging();
         services.AddWorker(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         return services.BuildServiceProvider();
+    }
+
+    private sealed class Lanes(Func<string, CancellationToken, Task> run) : ILaneCycle
+    {
+        public Task RunAsync(string lane, CancellationToken cancellationToken) => run(lane, cancellationToken);
     }
 }
