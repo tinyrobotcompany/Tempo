@@ -55,6 +55,7 @@ internal sealed class AcmeIssuer(
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PropagationLimit = TimeSpan.FromSeconds(150);
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ValidationLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan FinalizeLimit = TimeSpan.FromSeconds(90);
 
     public async Task<IssuedCertificate> IssueAsync(string hostname, string csr, IIssuanceProgress progress, CancellationToken cancellationToken)
@@ -87,7 +88,6 @@ internal sealed class AcmeIssuer(
             await WaitForRecordAsync("_acme-challenge." + hostname, value, cancellationToken).ConfigureAwait(false);
             await challenge.Validate().ConfigureAwait(false);
 
-            var deadline = time.GetUtcNow() + FinalizeLimit;
             await PollAsync(
                 async () => (await authorization.Resource().ConfigureAwait(false)).Status switch
                 {
@@ -95,9 +95,11 @@ internal sealed class AcmeIssuer(
                     AuthorizationStatus.Pending => false,
                     _ => throw new InvalidOperationException("acme_challenge_invalid"),
                 },
-                deadline,
+                ValidationLimit,
+                "acme_validation_timeout",
                 cancellationToken).ConfigureAwait(false);
             await progress.ChargeAsync(cancellationToken).ConfigureAwait(false);
+            // Finalize gets its own full limit: the budget is already charged.
             await order.Finalize(der).ConfigureAwait(false);
             Uri? certificate = null;
             await PollAsync(
@@ -112,7 +114,8 @@ internal sealed class AcmeIssuer(
                         _ => throw new InvalidOperationException("acme_order_invalid"),
                     };
                 },
-                deadline,
+                FinalizeLimit,
+                "acme_finalize_timeout",
                 cancellationToken).ConfigureAwait(false);
 
             // POST-as-GET keeps the CA's PEM text verbatim; Certes' Download() re-encodes it.
@@ -147,13 +150,14 @@ internal sealed class AcmeIssuer(
         throw new TimeoutException("dns_propagation_timeout");
     }
 
-    private async Task PollAsync(Func<Task<bool>> done, DateTimeOffset deadline, CancellationToken cancellationToken)
+    private async Task PollAsync(Func<Task<bool>> done, TimeSpan limit, string timeout, CancellationToken cancellationToken)
     {
+        var deadline = time.GetUtcNow() + limit;
         while (!await done().ConfigureAwait(false))
         {
             if (time.GetUtcNow() >= deadline)
             {
-                throw new TimeoutException("acme_finalize_timeout");
+                throw new TimeoutException(timeout);
             }
 
             await Task.Delay(PollInterval, time, cancellationToken).ConfigureAwait(false);
