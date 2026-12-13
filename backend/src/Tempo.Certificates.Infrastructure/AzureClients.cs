@@ -42,8 +42,11 @@ public static class AzureClients
     public static TableClient State(string endpoint, TokenCredential credential) =>
         new(TableEndpoint(endpoint), "DeviceState", credential, Configure(new TableClientOptions()));
 
-    public static KeyVaultSecretSource SecretSource(string url, TokenCredential credential) =>
-        new(new SecretClient(Endpoint(url, ".vault.azure.net", "KEY_VAULT_URL"), credential, Configure(new SecretClientOptions())));
+    public static KeyVaultSecretSource SecretSource(string url, TokenCredential credential) => new(Vault(url, credential));
+
+    /// <summary>The Key Vault client, with the app's identity or an operator caller's own token.</summary>
+    public static SecretClient Vault(string url, TokenCredential credential) =>
+        new(Endpoint(url, ".vault.azure.net", "KEY_VAULT_URL"), credential, Configure(new SecretClientOptions()));
 
     private static Uri Endpoint(string value, string hostSuffix, string setting) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps

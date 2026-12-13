@@ -54,4 +54,7 @@ public static partial class CertificateEvents
 
     [LoggerMessage(EventId = 13, Level = LogLevel.Warning, Message = "operator_step_failed step={Step}")]
     public static partial void OperatorStepFailed(ILogger logger, string step);
+
+    [LoggerMessage(EventId = 14, Level = LogLevel.Information, Message = "ca_account_ready ca={Ca} created={Created}")]
+    public static partial void CaAccountReady(ILogger logger, string ca, string created);
 }

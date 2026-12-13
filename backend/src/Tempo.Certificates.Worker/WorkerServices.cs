@@ -20,7 +20,8 @@ public static class WorkerServices
         var tables = Required(configuration, "TABLE_ENDPOINT");
         AzureClients.TableEndpoint(tables);
         var credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(Required(configuration, "AZURE_CLIENT_ID")));
-        var secrets = AzureClients.SecretSource(Required(configuration, "KEY_VAULT_URL"), credential);
+        var vaultUrl = Required(configuration, "KEY_VAULT_URL");
+        var secrets = AzureClients.SecretSource(vaultUrl, credential);
         var acmeEnvironment = Required(configuration, "ACME_ENVIRONMENT");
         if (acmeEnvironment is not ("staging" or "production"))
         {
@@ -38,6 +39,7 @@ public static class WorkerServices
             Required(configuration, "OPERATOR_REPOSITORY_ID"),
             Required(configuration, "OPERATOR_REPOSITORY_OWNER_ID"));
         var factoryPrincipal = Required(configuration, "FACTORY_PRINCIPAL_ID");
+        var bootstrapPrincipal = Required(configuration, "BOOTSTRAP_PRINCIPAL_ID");
         var suffix = Required(configuration, "DEVICE_SUFFIX");
         var dns = new SpaceshipDnsProviderFactory(OutboundHttp.CreateClient(), Required(configuration, "DNS_DOMAIN"), suffix);
 
@@ -62,6 +64,8 @@ public static class WorkerServices
             provider.GetRequiredService<ILogger>()));
         services.AddSingleton(provider => new FactoryStep(
             caller => new OperatorRegistry(AzureClients.Registry(tables, caller)), suffix, factoryPrincipal, operators, provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(provider => new CaAccountStep(
+            caller => new KeyVaultBootstrapVault(AzureClients.Vault(vaultUrl, caller)), new CertesRegistrar(OutboundHttp.CreateClient()), bootstrapPrincipal, operators, provider.GetRequiredService<ILogger>()));
         services.AddSingleton<OperatorFunctions>();
         services.AddSingleton(provider => new LaneFunctions(provider.GetRequiredService<WorkerCycle>().RunAsync));
         return services;

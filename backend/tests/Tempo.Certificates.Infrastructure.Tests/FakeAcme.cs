@@ -17,6 +17,14 @@ internal sealed class FakeAcme(RSA accountKey, string host) : HttpMessageHandler
 
     public string AccountUri { get; set; } = host + "/acme/acct/42";
 
+    public const string Terms = "https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf";
+
+    /// <summary>Whether the account key is already registered (onlyReturnExisting finds it).</summary>
+    public bool Registered { get; set; } = true;
+
+    /// <summary>The contact of the last registration.</summary>
+    public string? Contact { get; private set; }
+
     /// <summary>The problem type newAccount answers with (for example accountDoesNotExist).</summary>
     public string? AccountProblem { get; set; }
 
@@ -58,6 +66,7 @@ internal sealed class FakeAcme(RSA accountKey, string host) : HttpMessageHandler
                 ["newOrder"] = host + "/acme/new-order",
                 ["revokeCert"] = host + "/acme/revoke-cert",
                 ["keyChange"] = host + "/acme/key-change",
+                ["meta"] = new JsonObject { ["termsOfService"] = Terms },
             });
         }
 
@@ -70,13 +79,25 @@ internal sealed class FakeAcme(RSA accountKey, string host) : HttpMessageHandler
         if (path == "/acme/new-acct")
         {
             Assert.NotNull(header["jwk"]);
-            Assert.True((bool)payload!["onlyReturnExisting"]!);
             if (AccountProblem is not null)
             {
                 return Problem(AccountProblem);
             }
 
-            var account = Json(HttpStatusCode.OK, new JsonObject { ["status"] = "valid" });
+            var lookup = payload!["onlyReturnExisting"] is JsonValue only && only.GetValue<bool>();
+            if (lookup && !Registered)
+            {
+                return Problem("urn:ietf:params:acme:error:accountDoesNotExist");
+            }
+
+            if (!lookup)
+            {
+                Assert.True((bool)payload["termsOfServiceAgreed"]!);
+                Contact = (string?)payload["contact"]!.AsArray().Single();
+                Registered = true;
+            }
+
+            var account = Json(lookup ? HttpStatusCode.OK : HttpStatusCode.Created, new JsonObject { ["status"] = "valid" });
             account.Headers.Location = new Uri(AccountUri);
             return account;
         }

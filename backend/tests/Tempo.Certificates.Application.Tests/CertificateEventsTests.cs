@@ -21,6 +21,7 @@ public sealed class CertificateEventsTests
         CertificateEvents.NonceCleanupBudgetReached(logger, 1000);
         CertificateEvents.OperatorStepCompleted(logger, "factory");
         CertificateEvents.OperatorStepFailed(logger, "factory");
+        CertificateEvents.CaAccountReady(logger, "staging", "false");
 
         Assert.Equal(
             [
@@ -37,6 +38,7 @@ public sealed class CertificateEventsTests
                 "nonce_cleanup_budget_reached limit=1000",
                 "operator_step_completed step=factory",
                 "operator_step_failed step=factory",
+                "ca_account_ready ca=staging created=false",
             ],
             logger.Lines.Select(line => line.Message));
     }

@@ -16,7 +16,7 @@ public interface ITxtProbe
 /// <summary>Creates the Let's Encrypt issuer for one worker cycle's account and DNS provider.</summary>
 public sealed class AcmeIssuerFactory(HttpClient http, ITxtProbe probe, TimeProvider time) : IAcmeIssuerFactory
 {
-    private static readonly Dictionary<string, Uri> Directories = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, Uri> Directories = new(StringComparer.Ordinal)
     {
         ["staging"] = new("https://acme-staging-v02.api.letsencrypt.org/directory"),
         ["production"] = new("https://acme-v02.api.letsencrypt.org/directory"),
