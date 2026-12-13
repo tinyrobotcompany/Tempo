@@ -28,3 +28,4 @@
 
 # Local signing backup; never distribute or commit private material.
 /.secrets/
+/backend/node_modules/

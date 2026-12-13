@@ -1,0 +1,8 @@
+{
+  "name": "tempo-backend-dev",
+  "private": true,
+  "description": "Development-only tools for the .NET backend tests: the Azurite Table emulator.",
+  "devDependencies": {
+    "azurite": "3.37.0"
+  }
+}
