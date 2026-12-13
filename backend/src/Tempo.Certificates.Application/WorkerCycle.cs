@@ -3,6 +3,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Tempo.Certificates.Application;
 
+/// <summary>One cycle of a worker lane.</summary>
+public interface ILaneCycle
+{
+    Task RunAsync(string lane, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Port of runtime.py <c>run_cycle</c>: one timer invocation of a lane. Nonce
 /// housekeeping runs first, before any secret or provider access. The device
@@ -20,7 +26,7 @@ public sealed class WorkerCycle(
     ExpiryReporter expiry,
     string acmeEnvironment,
     TimeProvider time,
-    ILogger logger)
+    ILogger logger) : ILaneCycle
 {
     public const string DnsCredentialsSecret = "spaceship-credentials";
 

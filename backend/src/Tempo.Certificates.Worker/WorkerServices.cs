@@ -48,7 +48,7 @@ public static class WorkerServices
             acmeEnvironment,
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger>()));
-        services.AddSingleton(provider => new LaneFunctions(provider.GetRequiredService<WorkerCycle>().RunAsync));
+        services.AddSingleton<ILaneCycle>(provider => provider.GetRequiredService<WorkerCycle>());
         return services;
     }
 

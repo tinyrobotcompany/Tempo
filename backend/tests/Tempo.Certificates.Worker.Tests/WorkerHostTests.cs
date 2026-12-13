@@ -37,7 +37,7 @@ public sealed class WorkerHostTests
     {
         var entered = new TaskCompletionSource();
         var addressDone = new TaskCompletionSource();
-        var lanes = new LaneFunctions(async (lane, _) =>
+        var lanes = new LaneFunctions(new Lanes(async (lane, _) =>
         {
             if (lane == DeviceLane.Device)
             {
@@ -49,7 +49,7 @@ public sealed class WorkerHostTests
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
                 addressDone.SetResult();
             }
-        });
+        }));
 
         await Task.WhenAll(Task.Run(() => lanes.DeviceLane(null!, Token), Token), Task.Run(() => lanes.DnsLane(null!, Token), Token));
 
@@ -62,7 +62,8 @@ public sealed class WorkerHostTests
         using var provider = Services(Settings);
 
         Assert.NotNull(provider.GetRequiredService<WorkerCycle>());
-        Assert.NotNull(provider.GetRequiredService<LaneFunctions>());
+        // The Functions host builds function classes with ActivatorUtilities, never from a registration.
+        Assert.NotNull(ActivatorUtilities.CreateInstance<LaneFunctions>(provider));
     }
 
     [Theory]
@@ -95,5 +96,10 @@ public sealed class WorkerHostTests
         services.AddLogging();
         services.AddWorker(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         return services.BuildServiceProvider();
+    }
+
+    private sealed class Lanes(Func<string, CancellationToken, Task> run) : ILaneCycle
+    {
+        public Task RunAsync(string lane, CancellationToken cancellationToken) => run(lane, cancellationToken);
     }
 }
