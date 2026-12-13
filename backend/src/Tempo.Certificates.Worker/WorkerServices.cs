@@ -62,8 +62,7 @@ public static class WorkerServices
             provider.GetRequiredService<ILogger>()));
         services.AddSingleton(provider => new FactoryStep(
             caller => new OperatorRegistry(AzureClients.Registry(tables, caller)), suffix, factoryPrincipal, operators, provider.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<OperatorFunctions>();
-        services.AddSingleton(provider => new LaneFunctions(provider.GetRequiredService<WorkerCycle>().RunAsync));
+        services.AddSingleton<ILaneCycle>(provider => provider.GetRequiredService<WorkerCycle>());
         return services;
     }
 
