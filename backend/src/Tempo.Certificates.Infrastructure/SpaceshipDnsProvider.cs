@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Authentication;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Tempo.Certificates.Application;
@@ -26,18 +25,6 @@ public sealed class SpaceshipDnsProviderFactory : IDnsProviderFactory
         this.domain = domain;
         this.suffix = suffix;
     }
-
-    /// <summary>As dns.py's session: TLS 1.2 or later, no proxy from the environment, no redirects, a 5 s connect timeout.</summary>
-    public static SocketsHttpHandler CreateHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        UseProxy = false,
-        ConnectTimeout = TimeSpan.FromSeconds(5),
-        SslOptions = { EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 },
-    };
-
-    /// <summary>The production client: <see cref="CreateHandler"/> and a 15 s limit per request.</summary>
-    public static HttpClient CreateHttpClient() => new(CreateHandler()) { Timeout = TimeSpan.FromSeconds(15) };
 
     public IDnsProvider Create(DnsCredentials credentials, Action authenticationFailed) =>
         new SpaceshipDnsProvider(http, domain, suffix, credentials, authenticationFailed);

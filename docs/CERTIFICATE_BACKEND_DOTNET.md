@@ -524,6 +524,13 @@ implementation if the PR 6 spike fails any of these checks:
 5. problem types `unauthorized`, `accountDoesNotExist` and `rateLimited` are
    visible.
 
+**Spike result (PR 6, 2026-12-13): Certes 4.1.0 passes all five checks**, against
+an in-process RFC 8555 fake that verifies every RS256 signature with the
+account key. Two details: `Download()` re-encodes the chain, so the issuer
+fetches it with its own POST-as-GET to keep the CA text verbatim, and problem
+documents arrive as `AcmeRequestException.Error.Type`, mapped to
+`AcmeProblemException`. The direct implementation is not needed.
+
 The issuance flow matches `issuer.py`:
 
 1. validate the CSR, then create the order;
