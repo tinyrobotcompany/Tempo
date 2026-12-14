@@ -90,12 +90,21 @@ role() {
 }
 owners=$(role b7e6dc6d-f1e8-4753-8033-0f276bb0955b)
 check 'Blob Data Owner: four grants, each on one named container' 'length == 4 and all(.[]; .scope | test("blobServices/containers"))' "$owners"
-check 'host-container grants carry the own host ID path condition' '[.[] | select(.scope | test("hostContainerNames"))] | length == 2 and all(.[]; .properties.conditionVersion == "2.0" and .copy.count == "[length(variables('"'"'hostContainerNames'"'"'))]" and ((.properties.principalId == "[parameters('"'"'apiPrincipal'"'"')]" and .properties.condition == "[replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').api)]") or (.properties.principalId == "[parameters('"'"'workerPrincipal'"'"')]" and .properties.condition == "[replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').worker)]")))' "$owners"
+check 'host-container grants carry the own host ID path condition' '[.[] | select(.scope | test("hostContainerNames"))] | length == 2 and all(.[]; .properties.conditionVersion == "2.0" and .copy.count == "[length(variables('"'"'hostContainerNames'"'"'))]" and ((.properties.principalId == "[parameters('"'"'apiPrincipal'"'"')]" and .properties.condition == "[replace(replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').api), '"'"'SITENAME'"'"', parameters('"'"'siteNames'"'"').api)]") or (.properties.principalId == "[parameters('"'"'workerPrincipal'"'"')]" and .properties.condition == "[replace(replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').worker), '"'"'SITENAME'"'"', parameters('"'"'siteNames'"'"').worker)]")))' "$owners"
 check 'each app holds only its own package container' '[.[] | select(.scope | test("deploy-"))] | length == 2 and all(.[]; (.properties.principalId == "[parameters('"'"'apiPrincipal'"'"')]" and (.scope | test("deploy-device-api"))) or (.properties.principalId == "[parameters('"'"'workerPrincipal'"'"')]" and (.scope | test("deploy-worker"))))' "$owners"
+# The host keeps its keys under the lowercase site name (azure-functions-host
+# DefaultSecretManagerProvider: GetAzureWebsiteUniqueSlotName ?? host ID); locks and
+# timers use the host ID. Live on 2026-12-14 listKeys failed while only host-ID paths were allowed.
+check 'main passes each app'"'"'s lowercase site name, as functions.bicep names the sites' '.properties.parameters.siteNames.value == "[variables('"'"'siteNames'"'"')]"' "$data"
+jq -e '.variables.siteNames == {"api": "[toLower(format('"'"'{0}-device-api'"'"', variables('"'"'prefix'"'"')))]", "worker": "[toLower(format('"'"'{0}-worker'"'"', variables('"'"'prefix'"'"')))]"}' "$template" >/dev/null || fail 'site names are not the lowercase prefix-app names'
+check 'sites are named prefix-app' '[.properties.template.resources[] | select(.type == "Microsoft.Web/sites") | .name] == ["[format('"'"'{0}-{1}'"'"', parameters('"'"'prefix'"'"'), variables('"'"'apps'"'"')[copyIndex()].name)]"]' "$functions"
+check 'main passes the same prefix to the apps' '.properties.parameters.prefix.value == "[variables('"'"'prefix'"'"')]"' "$functions"
 condition=$(jq -r '.properties.template.variables.hostCondition' <<<"$data")
 for needle in "@Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'HOSTID/'" \
   "StringStartsWith 'locks/HOSTID/'" "StringStartsWith 'timers/HOSTID/'" "SubOperationMatches{'Blob.List'}" \
-  "@Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'HOSTID/'"; do
+  "@Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'HOSTID/'" \
+  "@Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'SITENAME/'" \
+  "@Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'SITENAME/'"; do
   grep -Fq "$needle" <<<"$condition" || fail "host path condition lacks: $needle"
 done
 for action in write add/action delete deleteBlobVersion/action permanentDelete/action tags/read tags/write; do
@@ -103,9 +112,15 @@ for action in write add/action delete deleteBlobVersion/action permanentDelete/a
 done
 check 'backup adds blobs only' 'length == 1 and .[0].properties.principalId == "[parameters('"'"'backupPrincipal'"'"')]" and (.[0].scope | test("device-registry-backups")) and .[0].properties.conditionVersion == "2.0" and .[0].properties.condition == "[variables('"'"'backupCondition'"'"')]"' "$(role ba92f5b4-2d11-453d-a403-e96b0029c9fe)"
 backup=$(jq -r '.properties.template.variables.backupCondition' <<<"$data")
-for action in read delete deleteBlobVersion/action permanentDelete/action; do
+for action in read delete; do
   grep -Fq "!(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/$action'})" <<<"$backup" || fail "backup condition does not deny $action"
 done
+# Azure rejects a condition naming an action its role lacks (InvalidRoleAssignmentCondition,
+# deployment 2026-12-14). Storage Blob Data Contributor data actions, read with az role definition list:
+contributor=" delete read write move/action add/action "
+while read -r action; do
+  [[ "$contributor" == *" $action "* ]] || fail "backup condition names $action, which Storage Blob Data Contributor does not grant"
+done < <(grep -o "containers/blobs/[A-Za-z/]*'" <<<"$backup" | sed "s|containers/blobs/||; s|'\$||")
 check 'restore alone reads backups' 'length == 1 and .[0].properties.principalId == "[parameters('"'"'restorePrincipal'"'"')]" and (.[0].scope | test("device-registry-backups"))' "$(role 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1)"
 check 'only factory and restore write DeviceRegistry' '[.[] | select(.scope | test("DeviceRegistry")) | .properties.principalId] | sort == ["[parameters('"'"'factoryPrincipal'"'"')]", "[parameters('"'"'restorePrincipal'"'"')]"]' "$(role 0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3)"
 

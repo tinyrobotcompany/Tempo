@@ -41,7 +41,8 @@ functions() {
 [[ $(functions "$api") == 'Device Fallback Health ' ]] || { echo "$api: unexpected function list" >&2; exit 1; }
 [[ $(functions "$worker") == 'DeviceLane DnsLane OperatorCaAccount OperatorFactory OperatorRegistryRestore RegistryBackup ' ]] || { echo "$worker: unexpected function list" >&2; exit 1; }
 
-host=$(az functionapp show --subscription "$AZURE_SUBSCRIPTION_ID" -g "$group" -n "$api" --query defaultHostName -o tsv)
+# For a Flex app only the ARM resource carries the host name; functionapp show leaves it empty.
+host=$(az resource show --subscription "$AZURE_SUBSCRIPTION_ID" -g "$group" -n "$api" --resource-type Microsoft.Web/sites --query properties.defaultHostName -o tsv)
 [[ "$host" =~ ^[a-z0-9.-]+\.azurewebsites\.net$ ]] || { echo 'Invalid device API host name' >&2; exit 1; }
 [[ $(curl -fsS --max-time 30 --retry 5 --retry-all-errors "https://$host/health") == '{"status":"ok"}' ]] || { echo 'Health check failed' >&2; exit 1; }
 # A pure decode error: proves the device route without touching storage.
