@@ -34,6 +34,14 @@ public static class AzureClients
         return new TableDeviceStore(service.GetTableClient("DeviceState"), service.GetTableClient("DeviceRegistry"), logger);
     }
 
+    /// <summary>The <c>DeviceRegistry</c> table with an operator caller's own token.</summary>
+    public static TableClient Registry(string endpoint, TokenCredential caller) =>
+        new(TableEndpoint(endpoint), "DeviceRegistry", caller, Configure(new TableClientOptions()));
+
+    /// <summary>The <c>DeviceState</c> table with the app's identity.</summary>
+    public static TableClient State(string endpoint, TokenCredential credential) =>
+        new(TableEndpoint(endpoint), "DeviceState", credential, Configure(new TableClientOptions()));
+
     public static KeyVaultSecretSource SecretSource(string url, TokenCredential credential) =>
         new(new SecretClient(Endpoint(url, ".vault.azure.net", "KEY_VAULT_URL"), credential, Configure(new SecretClientOptions())));
 

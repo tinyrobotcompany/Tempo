@@ -57,6 +57,14 @@ public sealed class AzureClientsTests
         }
     }
 
+    [Fact]
+    public void Operator_table_clients_name_their_tables_and_check_the_endpoint()
+    {
+        Assert.Equal("DeviceRegistry", AzureClients.Registry("https://sttempo.table.core.windows.net", new NoCredential()).Name);
+        Assert.Equal("DeviceState", AzureClients.State("https://sttempo.table.core.windows.net", new NoCredential()).Name);
+        Assert.Throws<InvalidOperationException>(() => AzureClients.Registry("https://sttempo.blob.core.windows.net", new NoCredential()));
+    }
+
     private sealed class NoCredential : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) => throw new InvalidOperationException();

@@ -32,7 +32,12 @@ public static class WorkerServices
                 ? parsed
                 : throw new InvalidOperationException("FLEET_ISSUANCE_LIMIT must be 1 to 45.")
             : 40;
-        var dns = new SpaceshipDnsProviderFactory(OutboundHttp.CreateClient(), Required(configuration, "DNS_DOMAIN"), Required(configuration, "DEVICE_SUFFIX"));
+        // The operator relay is optional: without its settings it serves nothing, and the lanes still start.
+        string[] relay = [.. new[] { "OPERATOR_HOST", "OPERATOR_TENANT_ID", "OPERATOR_REPOSITORY_ID", "OPERATOR_REPOSITORY_OWNER_ID" }.Select(name => Optional(configuration, name))];
+        var operators = relay.All(value => value.Length > 0) ? new OperatorOptions(relay[0], relay[1], relay[2], relay[3]) : null;
+        var factoryPrincipal = Optional(configuration, "FACTORY_PRINCIPAL_ID");
+        var suffix = Required(configuration, "DEVICE_SUFFIX");
+        var dns = new SpaceshipDnsProviderFactory(OutboundHttp.CreateClient(), Required(configuration, "DNS_DOMAIN"), suffix);
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(provider => provider.GetRequiredService<ILoggerFactory>().CreateLogger("tempo.certificates"));
@@ -48,9 +53,18 @@ public static class WorkerServices
             acmeEnvironment,
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger>()));
+        services.AddSingleton(provider => new OperatorEndpoint(
+            operators,
+            new GitHubApprovalVerifier(OutboundHttp.CreateClient(), provider.GetRequiredService<TimeProvider>()).VerifyAsync,
+            new ApprovalLedger(AzureClients.State(tables, credential)).ClaimAsync,
+            provider.GetRequiredService<ILogger>()));
+        services.AddSingleton(provider => new FactoryStep(
+            caller => new OperatorRegistry(AzureClients.Registry(tables, caller)), suffix, factoryPrincipal, provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ILaneCycle>(provider => provider.GetRequiredService<WorkerCycle>());
         return services;
     }
+
+    private static string Optional(IConfiguration configuration, string name) => configuration[name] ?? "";
 
     private static string Required(IConfiguration configuration, string name) =>
         configuration[name] is { Length: > 0 } value ? value : throw new InvalidOperationException(name + " is not set.");
