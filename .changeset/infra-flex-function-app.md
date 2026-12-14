@@ -1,0 +1,4 @@
+---
+"tempo": patch
+---
+Infrastructure for the .NET certificate backend on Flex Consumption (cutover step C1). It adds the device API and worker Functions apps, each on its own Flex plan, sharing a new delegated `functions` subnet (10.62.3.0/26). It also adds a dedicated private, Entra-only host storage account with a blob private endpoint. Each app reaches only its own host ID's paths and its own code package. Registry backups are add-only, immutable for 365 days, and expire at 366. New `backup` and `restore` identities are added, and the factory, CA bootstrap and restore identities federate from their own GitHub environments. The worker's timers stay disabled, and the Container Apps service keeps serving. **Action before merge:** re-run the operator bootstrap (`bootstrap.bicep`), because it now delegates the Storage Blob Data Owner, Contributor and Reader roles.

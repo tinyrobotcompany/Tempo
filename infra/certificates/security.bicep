@@ -6,7 +6,9 @@ param unique string
 @maxLength(8)
 param project string
 param prefix string
-resource identities 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = [for role in ['api', 'worker', 'factory', 'bootstrap']: {
+// Indices are stable: new identities are only ever appended.
+var roles = ['api', 'worker', 'factory', 'bootstrap', 'backup', 'restore']
+resource identities 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = [for role in roles: {
   name: '${prefix}-${role}'
   location: location
 }]
@@ -56,3 +58,24 @@ resource bootstrapSecrets 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 output bootstrapIdentity string = identities[3].id
 output bootstrapClient string = identities[3].properties.clientId
 output bootstrapPrincipal string = identities[3].properties.principalId
+// Operator steps: each identity is used only as a caller token from its own GitHub environment.
+var operators = [
+  { role: 'factory', environment: 'tempo-factory' }
+  { role: 'bootstrap', environment: 'tempo-ca-bootstrap' }
+  { role: 'restore', environment: 'tempo-restore' }
+]
+@batchSize(1)
+resource federation 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = [for operator in operators: {
+  parent: identities[indexOf(roles, operator.role)]
+  name: 'github-${operator.environment}'
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    // GitHub's immutable subject binds both names to their numeric IDs.
+    subject: 'repo:tinyrobotcompany@326183923/Tempo@1458582269:environment:${operator.environment}'
+    audiences: ['api://AzureADTokenExchange']
+  }
+}]
+output backupPrincipal string = identities[4].properties.principalId
+output backupIdentity string = identities[4].id
+output backupClient string = identities[4].properties.clientId
+output restorePrincipal string = identities[5].properties.principalId
