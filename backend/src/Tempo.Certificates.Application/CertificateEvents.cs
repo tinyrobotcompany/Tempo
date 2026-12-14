@@ -57,4 +57,13 @@ public static partial class CertificateEvents
 
     [LoggerMessage(EventId = 14, Level = LogLevel.Information, Message = "ca_account_ready ca={Ca} created={Created}")]
     public static partial void CaAccountReady(ILogger logger, string ca, string created);
+
+    [LoggerMessage(EventId = 15, Level = LogLevel.Information, Message = "registry_backup_completed entities={Entities}")]
+    public static partial void RegistryBackupCompleted(ILogger logger, int entities);
+
+    [LoggerMessage(EventId = 16, Level = LogLevel.Warning, Message = "registry_backup_failed")]
+    public static partial void RegistryBackupFailed(ILogger logger);
+
+    [LoggerMessage(EventId = 17, Level = LogLevel.Warning, Message = "registry_restore_{Mode} missing={Missing} differing={Differing} identical={Identical} created={Created}")]
+    public static partial void RegistryRestore(ILogger logger, string mode, int missing, int differing, int identical, int created);
 }
