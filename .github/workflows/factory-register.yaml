@@ -1,7 +1,9 @@
 name: Factory device registration
-# Manual, approval-gated, main only. Admits ONE device's PUBLIC identity key to
-# DeviceRegistry through the private factory job. Inputs are public values; never
-# paste anything that says PRIVATE. See docs/FACTORY_RUNBOOK.md.
+# Manual, main only, approved in the tempo-factory environment. Logs in as that role's
+# identity and calls the worker's operator relay (design 1.4) with this run's
+# data-plane token and a single-use GitHub approval token. Set the environment
+# variable OPERATOR_CLIENT_ID to that identity's client ID.
+# Inputs are public values; never paste anything that says PRIVATE. See docs/FACTORY_RUNBOOK.md.
 on:
   workflow_dispatch:
     inputs:
@@ -23,16 +25,17 @@ concurrency:
   group: tempo-infrastructure-live
   cancel-in-progress: false
 jobs:
-  register:
+  relay:
     if: github.ref == 'refs/heads/main' && github.repository == 'tinyrobotcompany/Tempo'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: tempo-infrastructure
+    timeout-minutes: 15
+    environment: tempo-factory
     env:
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
     permissions:
       contents: read
+      # Azure login and the relay approval token.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: azure/login@8216e11d8cd9b42fe925c852af8e76311ff067ac
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          client-id: ${{ vars.OPERATOR_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Register one device

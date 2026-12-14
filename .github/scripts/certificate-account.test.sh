@@ -1,69 +1,53 @@
 #!/usr/bin/env bash
+# CA account bootstrap: inputs checked before anything leaves the runner, the DNS
+# credential only in a private, removed request file, then exactly one relay call
+# with a Key Vault token (design 1.4, 3.4). The relay is a recording fake here.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/repo/scripts" "$tmp/bin"
+mkdir -p "$tmp/repo/scripts/infrastructure"
 cp "$root/scripts/certificate-account.sh" "$tmp/repo/scripts/"
-cat > "$tmp/bin/git" <<'MOCK'
+cat > "$tmp/repo/scripts/infrastructure/operator-relay.sh" <<'MOCK'
 #!/usr/bin/env bash
-printf '%s\trefs/heads/main\n' "${MOCK_HEAD:-$GITHUB_SHA}"
+echo "$1 $2" >> "$CALLS"
+[[ $(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3") == 600 ]] || exit 95
+cp "$3" "$SENT_BODY"
+[[ "${MOCK_FAIL:-0}" == 0 ]] || { echo 'Operator step ca-account failed: HTTP 409 terms_not_accepted' >&2; exit 1; }
+printf '{"ca":"%s","created":false}\n' "$ACME_CA"
 MOCK
-cat > "$tmp/bin/az" <<'MOCK'
-#!/usr/bin/env bash
-echo "$*" >> "$CALLS"
-case "$*" in
-  'account show --query id -o tsv') echo subscription ;;
-  'account show --query tenantId -o tsv') echo tenant ;;
-  'deployment sub show'*) echo "${MOCK_RG-rg-tempo-westeurope-compute}" ;;
-  'containerapp job list'*) echo "${MOCK_JOB-tempo-westeurope-bootstrap}" ;;
-  'containerapp job secret set'*) [[ "$*" == *'dns-bootstrap={ "key": "k", "secret": "s" }'* ]] || exit 91 ;;
-  'containerapp job secret remove'*) ;;
-  'containerapp job update'*) ;;
-  'containerapp job start'*) echo exec-1 ;;
-  'containerapp job execution show'*) echo "${MOCK_STATE:-Succeeded}" ;;
-  *) exit 99 ;;
-esac
-MOCK
-chmod +x "$tmp/bin/az" "$tmp/bin/git"
-export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" BOOTSTRAP_POLLS=2 BOOTSTRAP_POLL_SECONDS=0
-export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main GITHUB_REPOSITORY=tinyrobotcompany/Tempo
-export GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GITHUB_STEP_SUMMARY="$tmp/summary" AZURE_SUBSCRIPTION_ID=subscription AZURE_TENANT_ID=tenant
-export ACME_CONTACT_EMAIL=ops@example.com ACCEPTED_ACME_TERMS_URL=https://letsencrypt.org/documents/LE-SA-v1.8-July-06-2026.pdf
-export SPACESHIP_CREDENTIALS='{ "key": "k", "secret": "s" }'
+export CALLS="$tmp/calls" SENT_BODY="$tmp/sent" GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$tmp/summary"
+export ACME_CA=staging ACME_CONTACT_EMAIL=ops@example.com ACCEPTED_ACME_TERMS_URL=https://letsencrypt.org/documents/LE-SA-v1.8-July-06-2026.pdf
+export SPACESHIP_CREDENTIALS='{ "key": "k", "secret": "s3cr3t-value" }'
 run="$tmp/repo/scripts/certificate-account.sh"
-cleaned() { grep -q 'job update.*--remove-env-vars SPACESHIP_CREDENTIALS' "$CALLS" && grep -q 'job secret remove.*--secret-names dns-bootstrap' "$CALLS"; }
-: > "$CALLS"; bash "$run" >/dev/null
-cleaned || { echo 'Credential not removed after success' >&2; exit 1; }
-# Reference is removed before the secret it points to.
-[[ $(grep -n 'remove-env-vars' "$CALLS" | cut -d: -f1) -lt $(grep -n 'secret remove' "$CALLS" | cut -d: -f1) ]]
-grep -q 'Succeeded\|succeeded' "$tmp/summary"
-# Job failure and timeout still clean up and fail the run.
-for state in Failed Running; do
-  : > "$CALLS"
-  if MOCK_STATE=$state bash "$run" >/dev/null 2>&1; then echo "Unexpected success: $state" >&2; exit 1; fi
-  cleaned || { echo "Credential not removed after $state" >&2; exit 1; }
-done
-# Guards fail before any credential reaches Azure.
-for scenario in event branch stale email terms creds-shape creds-extra no-compute no-job; do
+
+: > "$CALLS"; out=$(bash "$run" 2>&1)
+[[ $(cat "$CALLS") == 'ca-account https://vault.azure.net' ]] || { echo 'Expected one ca-account relay call with a Key Vault token' >&2; exit 1; }
+jq -e '. == {ca: "staging", contact: "ops@example.com", accepted_terms: "https://letsencrypt.org/documents/LE-SA-v1.8-July-06-2026.pdf", dns_credentials: {key: "k", secret: "s3cr3t-value"}}' "$SENT_BODY" >/dev/null || { echo 'Unexpected request body' >&2; exit 1; }
+grep -q 'CA account for staging is ready (existing account reused)' <<<"$out"
+grep -q 'staging' "$tmp/summary"
+if grep -q 's3cr3t-value' <<<"$out$(cat "$tmp/summary")"; then echo 'Credential printed' >&2; exit 1; fi
+[[ -z $(find "$tmp/repo/build-host" -type f 2>/dev/null) ]] || { echo 'Request body with the credential left behind' >&2; exit 1; }
+: > "$CALLS"
+if MOCK_FAIL=1 bash "$run" >/dev/null 2>"$tmp/err"; then echo 'Relay failure reported as success' >&2; exit 1; fi
+grep -q terms_not_accepted "$tmp/err"
+[[ -z $(find "$tmp/repo/build-host" -type f 2>/dev/null) ]] || { echo 'Request body left behind after failure' >&2; exit 1; }
+
+# Guards fail before anything reaches the relay.
+for scenario in outside-actions ca email terms creds-shape creds-extra creds-empty; do
   : > "$CALLS"
   (
     case "$scenario" in
-      event) export GITHUB_EVENT_NAME=push ;;
-      branch) export GITHUB_REF=refs/heads/feature/x ;;
-      stale) export MOCK_HEAD=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+      outside-actions) unset GITHUB_ACTIONS ;;
+      ca) export ACME_CA=prod ;;
       email) export ACME_CONTACT_EMAIL='not an email' ;;
       terms) export ACCEPTED_ACME_TERMS_URL=https://example.com/terms.pdf ;;
       creds-shape) export SPACESHIP_CREDENTIALS='["k","s"]' ;;
       creds-extra) export SPACESHIP_CREDENTIALS='{"key":"k","secret":"s","x":1}' ;;
-      no-compute) export MOCK_RG= ;;
-      no-job) export MOCK_JOB= ;;
+      creds-empty) export SPACESHIP_CREDENTIALS='{"key":"k","secret":""}' ;;
     esac
     if bash "$run" >/dev/null 2>&1; then echo "Unexpected success: $scenario" >&2; exit 1; fi
   )
-  if grep -q 'secret set' "$CALLS"; then echo "Credential sent despite $scenario" >&2; exit 1; fi
+  [[ ! -s "$CALLS" ]] || { echo "Relay called despite $scenario" >&2; exit 1; }
 done
-# The secret value never appears in output.
-out=$(bash "$run" 2>&1)
-if grep -q '"secret"' <<<"$out"; then echo 'Credential printed' >&2; exit 1; fi
-echo 'PASS: CA bootstrap guards, one-shot credential lifetime and cleanup on failure/timeout'
+echo 'PASS: CA bootstrap validates inputs, keeps the credential in a private removed file, and makes one relay call'
