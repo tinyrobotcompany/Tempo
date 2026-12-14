@@ -15,9 +15,9 @@ param generation string = '1'
 param imageDigest string = '30bdf6688868aad851b0387ba015eb1ea89de00fd9d04e647a9c764fca10d628'
 var deployCompute = !empty(imageDigest)
 @description('Run ID of the promoted backend package build (design 6.3); empty deploys no package.')
-param backendBuildRunId string = '49246505145'
+param backendBuildRunId string = '49296093152'
 @description('SHA-256 of the SHA256SUMS of the promoted package, which pins both app zips.')
-param backendPackageSha256 string = '52f677a1e4f5c2eb26617f9d48fe917432cc66533b3a2da6d9935448dff0a33d'
+param backendPackageSha256 string = '3cc7ab4bc2ddc9dc3be2ba10ec43c4226b026d18bb42cf49c3845967bab38048'
 @allowed(['staging', 'production'])
 param acmeEnvironment string = 'staging'
 param dnsDomain string = 'tinyrobotcompany.io'
@@ -31,6 +31,8 @@ var unique = uniqueString(subscription().id, project, location, generation)
 var concerns = ['network', 'data', 'security', 'ops', 'compute']
 // Functions host IDs, the path prefixes each app may use in the shared host containers.
 var hostIds = { api: 'tempo-device-api', worker: 'tempo-worker' }
+// The Functions host keeps its keys under the lowercase site name (functions.bicep names the sites).
+var siteNames = { api: toLower('${prefix}-device-api'), worker: toLower('${prefix}-worker') }
 // Groups and GitHub federation are established once by bootstrap.bicep.
 resource groups 'Microsoft.Resources/resourceGroups@2024-03-01' existing = [for concern in concerns: {
   name: 'rg-${project}-${location}-${concern}'
@@ -59,6 +61,7 @@ module data 'data.bicep' = {
     backupPrincipal: security.outputs.backupPrincipal
     restorePrincipal: security.outputs.restorePrincipal
     hostIds: hostIds
+    siteNames: siteNames
   }
 }
 module endpoints 'endpoints.bicep' = {
