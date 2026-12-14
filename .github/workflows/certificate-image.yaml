@@ -1,11 +1,15 @@
 name: Certificate service image
+# Builds the immutable .NET backend package (design 6.3). The file and name are
+# kept so the history stays; the Container Apps image build is retired with it.
 on:
   push:
     branches: [main]
     paths:
-      - 'services/certificates/**'
-      - 'scripts/test-certificates.sh'
+      - 'backend/**'
+      - 'global.json'
+      - 'scripts/test-backend.sh'
       - 'scripts/certificate-image.sh'
+      - '.github/scripts/certificate-image.test.sh'
       - '.github/workflows/certificate-image.yaml'
 permissions:
   contents: read
@@ -15,44 +19,38 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          python-version: '3.14'
-      - run: bash scripts/test-certificates.sh
-      - run: build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
-      - run: bash .github/scripts/certificate-image.test.sh
+          node-version: 22
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: .NET backend tests, coverage floors and package audit
+        run: bash scripts/test-backend.sh
+      - name: Package build script tests
+        run: bash .github/scripts/certificate-image.test.sh
   publish:
     needs: validate
     if: github.ref == 'refs/heads/main' && github.repository == 'tinyrobotcompany/Tempo'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: tempo-infrastructure
-    env:
-      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
     permissions:
-      contents: read
-      id-token: write
+      # Only to create the backend-package prerelease; no Azure access at all.
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Build reviewed source and record immutable image
+          global-json-file: global.json
+      - name: Build and publish the backend package
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/certificate-image.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: certificate-image-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build-host/certificate-image.json
-          retention-days: 14
-          if-no-files-found: error
