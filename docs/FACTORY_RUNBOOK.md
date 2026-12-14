@@ -425,31 +425,28 @@ an encrypted unit.
 6.2. Paste the base64 line into `public_key_base64`, the serial into `serial`
 and the device ID into `device_id`. Start it.
 
-6.3. Approve the `tempo-infrastructure` environment when asked.
+6.3. Approve the `tempo-factory` environment when asked.
 
-6.4. You should see a green run with `Registered device <id>`. A red run that
-mentions `device_already_registered` means this key is already registered. If it
-is the same unit, that is fine.
-If the run is cancelled or interrupted, the script still removes the per-run
-values from the factory job, exactly once, and the run shows as failed. Start
-it again.
+6.4. You should see a green run with `Registered device <id> (serial <serial>) as d-<id>.<suffix>`.
+A red run that mentions `device_already_registered` means this key is already
+registered. If it is the same unit, that is fine. A cancelled run leaves nothing
+behind: the run's tokens expire, and its approval can be used only once. Start it
+again.
 
-(The same script can run from the Mac with `--i-am-the-operator`, but the
-workflow is the normal route.)
+Registration runs only from this workflow. The worker accepts it only with the
+approval token that an approved run of it can mint, so it cannot run from the Mac.
 
 ### Check the device is in DeviceRegistry
 
 The registry table is in a private network, so you cannot read it from your
 laptop. That is deliberate. Check it like this instead:
 
-6.5. A green run means the factory job created the registry row. The job fails
-if the row is not written.
+6.5. A green run means the worker wrote the registry row. The run fails if the
+row is not written.
 
-6.6. Optional (read-only). The first time, `az` may install its `containerapp`
-CLI extension automatically. That changes your local Azure CLI only, not Azure.
-`az containerapp job logs show --subscription <id> -g rg-tempo-westeurope-compute -n tempo-westeurope-factory --container factory --execution <execution from the run>`.
-It should print `d-<id>.tempo.tinyrobotcompany.io`, matching step 5.4. Logs can
-disappear once the job pod is cleaned up.
+6.6. The run prints the hostname `d-<id>.tempo.tinyrobotcompany.io`. It should
+match step 5.4. The worker also logs `operator_step_completed step=factory` in
+`FunctionAppLogs`.
 
 6.7. The final proof is the device itself. When it is on Wi-Fi it enrols, and
 its HTTPS name starts working. HTTP 401 from the service means the device is

@@ -111,9 +111,27 @@ A subsequent reviewed Bicep change sets the exact 64-character image digest,
 which deploys the API, worker and jobs with that immutable image. Both stages use
 the same Azure environment. No placeholder or public sample image is deployed.
 
+## Operator environments (one-time setup)
+
+The factory registration, CA account bootstrap and registry restore workflows call
+the worker's operator relay (`docs/CERTIFICATE_BACKEND_DOTNET.md` 1.4). Each runs in
+its own GitHub environment, which Simon creates once, with himself as required
+reviewer and deployments limited to `main`:
+
+| Workflow | Environment | `OPERATOR_CLIENT_ID` variable |
+| --- | --- | --- |
+| Factory device registration | `tempo-factory` | client ID of `tempo-westeurope-factory` |
+| Certificate CA account bootstrap | `tempo-ca-bootstrap` | client ID of `tempo-westeurope-bootstrap` |
+| Device registry restore | `tempo-restore` | client ID of `tempo-westeurope-restore` |
+
+Each identity federates only with its own environment, and the worker accepts a
+step only with a single-use approval token minted by an approved run of that
+workflow on `main`. A run first confirms that the worker host belongs to this
+deployment, and only then requests a token.
+
 ## CA account bootstrap
 
-After compute is deployed, an operator adds three repository secrets once:
+After the worker is deployed, an operator adds three repository secrets once:
 
 - `SPACESHIP_CREDENTIALS`: `{"key":"…","secret":"…"}`, the generated Spaceship API
   key and secret (not the key's display name), limited to DNS record read/write;
@@ -122,11 +140,20 @@ After compute is deployed, an operator adds three repository secrets once:
   URL the operator has read and accepts (the bootstrap fails if it differs from the
   CA's current agreement).
 
-Then start **Certificate CA account bootstrap** from `main` and approve it. It
-gives the credential to the private bootstrap job for one execution, which stores
-it and the ACME account in Key Vault. The credential is removed from the job
-afterwards, also on failure. Re-run it after switching `acmeEnvironment` or
-rotating the DNS credential; the account key is reused.
+Then start **Certificate CA account bootstrap** from `main`, choose the CA
+(`staging` or `production`) and approve it in `tempo-ca-bootstrap`. The worker
+stores the credential and the ACME account in Key Vault with that run's Key Vault
+token. The credential exists on the runner only in a private request file, which
+is removed afterwards, also on failure. The step is idempotent: re-run it after
+switching `acmeEnvironment` or rotating the DNS credential. The account key is
+reused, and the run reports whether the CA account was new or reused.
+
+## Device registry restore
+
+Start **Device registry restore** from `main` and approve it in `tempo-restore`.
+Without a backup name it lists the ten newest backups. With a name it compares
+that backup with the registry and writes nothing, unless `apply` is checked. Then it
+adds only the missing rows; it never overwrites or deletes one.
 
 ACME `staging` means test certificates, not an additional Azure environment. Live
 certificate issuance requires DNS credentials, CA account/terms setup and a
