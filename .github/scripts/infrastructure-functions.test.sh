@@ -90,12 +90,21 @@ role() {
 }
 owners=$(role b7e6dc6d-f1e8-4753-8033-0f276bb0955b)
 check 'Blob Data Owner: four grants, each on one named container' 'length == 4 and all(.[]; .scope | test("blobServices/containers"))' "$owners"
-check 'host-container grants carry the own host ID path condition' '[.[] | select(.scope | test("hostContainerNames"))] | length == 2 and all(.[]; .properties.conditionVersion == "2.0" and .copy.count == "[length(variables('"'"'hostContainerNames'"'"'))]" and ((.properties.principalId == "[parameters('"'"'apiPrincipal'"'"')]" and .properties.condition == "[replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').api)]") or (.properties.principalId == "[parameters('"'"'workerPrincipal'"'"')]" and .properties.condition == "[replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').worker)]")))' "$owners"
+check 'host-container grants carry the own host ID path condition' '[.[] | select(.scope | test("hostContainerNames"))] | length == 2 and all(.[]; .properties.conditionVersion == "2.0" and .copy.count == "[length(variables('"'"'hostContainerNames'"'"'))]" and ((.properties.principalId == "[parameters('"'"'apiPrincipal'"'"')]" and .properties.condition == "[replace(replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').api), '"'"'SITENAME'"'"', parameters('"'"'siteNames'"'"').api)]") or (.properties.principalId == "[parameters('"'"'workerPrincipal'"'"')]" and .properties.condition == "[replace(replace(variables('"'"'hostCondition'"'"'), '"'"'HOSTID'"'"', parameters('"'"'hostIds'"'"').worker), '"'"'SITENAME'"'"', parameters('"'"'siteNames'"'"').worker)]")))' "$owners"
 check 'each app holds only its own package container' '[.[] | select(.scope | test("deploy-"))] | length == 2 and all(.[]; (.properties.principalId == "[parameters('"'"'apiPrincipal'"'"')]" and (.scope | test("deploy-device-api"))) or (.properties.principalId == "[parameters('"'"'workerPrincipal'"'"')]" and (.scope | test("deploy-worker"))))' "$owners"
+# The host keeps its keys under the lowercase site name (azure-functions-host
+# DefaultSecretManagerProvider: GetAzureWebsiteUniqueSlotName ?? host ID); locks and
+# timers use the host ID. Live on 2026-12-14 listKeys failed while only host-ID paths were allowed.
+check 'main passes each app'"'"'s lowercase site name, as functions.bicep names the sites' '.properties.parameters.siteNames.value == "[variables('"'"'siteNames'"'"')]"' "$data"
+jq -e '.variables.siteNames == {"api": "[toLower(format('"'"'{0}-device-api'"'"', variables('"'"'prefix'"'"')))]", "worker": "[toLower(format('"'"'{0}-worker'"'"', variables('"'"'prefix'"'"')))]"}' "$template" >/dev/null || fail 'site names are not the lowercase prefix-app names'
+check 'sites are named prefix-app' '[.properties.template.resources[] | select(.type == "Microsoft.Web/sites") | .name] == ["[format('"'"'{0}-{1}'"'"', parameters('"'"'prefix'"'"'), variables('"'"'apps'"'"')[copyIndex()].name)]"]' "$functions"
+check 'main passes the same prefix to the apps' '.properties.parameters.prefix.value == "[variables('"'"'prefix'"'"')]"' "$functions"
 condition=$(jq -r '.properties.template.variables.hostCondition' <<<"$data")
 for needle in "@Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'HOSTID/'" \
   "StringStartsWith 'locks/HOSTID/'" "StringStartsWith 'timers/HOSTID/'" "SubOperationMatches{'Blob.List'}" \
-  "@Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'HOSTID/'"; do
+  "@Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'HOSTID/'" \
+  "@Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'SITENAME/'" \
+  "@Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'SITENAME/'"; do
   grep -Fq "$needle" <<<"$condition" || fail "host path condition lacks: $needle"
 done
 for action in write add/action delete deleteBlobVersion/action permanentDelete/action tags/read tags/write; do

@@ -13,6 +13,8 @@ param backupPrincipal string
 param restorePrincipal string
 @description('Functions host ID per app, the path prefix each may use in the shared host containers.')
 param hostIds object
+@description('Lowercase site name per app: where the host keeps its keys (azure-webjobs-secrets/<site>/).')
+param siteNames object
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: 'st${project}${unique}'
   location: location
@@ -156,6 +158,7 @@ var hostCondition = '''
   @Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'HOSTID/'
   OR @Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'locks/HOSTID/'
   OR @Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'timers/HOSTID/'
+  OR @Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringStartsWith 'SITENAME/'
  )
 )
 AND
@@ -168,6 +171,7 @@ AND
   @Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'HOSTID/'
   OR @Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'locks/HOSTID/'
   OR @Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'timers/HOSTID/'
+  OR @Request[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:prefix] StringStartsWith 'SITENAME/'
  )
 )
 '''
@@ -182,12 +186,12 @@ var backupCondition = '''
 resource apiHost 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (name, i) in hostContainerNames: {
   name: guid(hostContainers[i].id, apiPrincipal, 'host')
   scope: hostContainers[i]
-  properties: { principalId: apiPrincipal, principalType: 'ServicePrincipal', roleDefinitionId: blobOwner, conditionVersion: '2.0', condition: replace(hostCondition, 'HOSTID', hostIds.api) }
+  properties: { principalId: apiPrincipal, principalType: 'ServicePrincipal', roleDefinitionId: blobOwner, conditionVersion: '2.0', condition: replace(replace(hostCondition, 'HOSTID', hostIds.api), 'SITENAME', siteNames.api) }
 }]
 resource workerHost 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (name, i) in hostContainerNames: {
   name: guid(hostContainers[i].id, workerPrincipal, 'host')
   scope: hostContainers[i]
-  properties: { principalId: workerPrincipal, principalType: 'ServicePrincipal', roleDefinitionId: blobOwner, conditionVersion: '2.0', condition: replace(hostCondition, 'HOSTID', hostIds.worker) }
+  properties: { principalId: workerPrincipal, principalType: 'ServicePrincipal', roleDefinitionId: blobOwner, conditionVersion: '2.0', condition: replace(replace(hostCondition, 'HOSTID', hostIds.worker), 'SITENAME', siteNames.worker) }
 }]
 // Each app reads only its own code package: the device API cannot replace the worker's.
 resource apiPackage 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
