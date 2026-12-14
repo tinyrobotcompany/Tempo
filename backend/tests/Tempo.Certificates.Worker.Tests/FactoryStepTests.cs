@@ -9,7 +9,6 @@ namespace Tempo.Certificates.Worker.Tests;
 public sealed class FactoryStepTests
 {
     private const long Now = 1_800_000_000;
-    private static readonly OperatorOptions Options = new("worker.host", "tenant", "1001", "2002");
 
     private readonly Registry registry = new();
     private readonly string pem = ECDsa.Create(ECCurve.NamedCurves.nistP256).ExportSubjectPublicKeyInfoPem();
@@ -20,7 +19,7 @@ public sealed class FactoryStepTests
         var step = Step();
 
         Assert.Equal(("factory", "https://storage.azure.com", "factory-oid"), (step.Name, step.Resource, step.PrincipalId));
-        Assert.Equal(new Infrastructure.ApprovalPolicy("tempo-operator-factory", "1001", "2002", "tempo-factory"), step.Policy);
+        Assert.Equal(("tempo-operator-factory", "tempo-factory"), (step.Audience, step.Environment));
     }
 
     [Fact]
@@ -56,7 +55,7 @@ public sealed class FactoryStepTests
 
     private static TokenCredential Credential => Infrastructure.DataPlaneToken.Credential("e30.eyJleHAiOjF9.c2ln");
 
-    private FactoryStep Step() => new(_ => registry, "tempo.tinyrobotcompany.io", "factory-oid", Options, new Clock());
+    private FactoryStep Step() => new(_ => registry, "tempo.tinyrobotcompany.io", "factory-oid", new Clock());
 
     private sealed class Registry : IOperatorRegistry
     {

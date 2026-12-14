@@ -9,7 +9,7 @@ namespace Tempo.Certificates.Worker;
 public sealed class OperatorFunctions(OperatorEndpoint endpoint, FactoryStep factory)
 {
     [Function("OperatorFactory")]
-    public async Task<IActionResult> Factory([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", Route = "operator/v1/factory")] HttpRequest request) =>
+    public async Task<IActionResult> Factory([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", "head", "options", Route = "operator/v1/factory")] HttpRequest request) =>
         new OperatorResult(await endpoint.RunAsync(request, factory, request.HttpContext.RequestAborted).ConfigureAwait(false));
 }
 

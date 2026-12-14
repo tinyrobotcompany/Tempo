@@ -52,6 +52,6 @@ public static partial class CertificateEvents
     [LoggerMessage(EventId = 12, Level = LogLevel.Information, Message = "operator_step_completed step={Step}")]
     public static partial void OperatorStepCompleted(ILogger logger, string step);
 
-    [LoggerMessage(EventId = 13, Level = LogLevel.Warning, Message = "operator_step_failed step={Step}")]
-    public static partial void OperatorStepFailed(ILogger logger, string step);
+    [LoggerMessage(EventId = 13, Level = LogLevel.Warning, Message = "operator_step_failed step={Step} error={Error}")]
+    public static partial void OperatorStepFailed(ILogger logger, string step, string error);
 }

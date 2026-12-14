@@ -10,7 +10,7 @@ namespace Tempo.Certificates.Worker;
 /// serial, with the factory identity's storage token from the approval-gated
 /// <c>tempo-factory</c> environment. The app's own identity never writes the registry.
 /// </summary>
-public sealed class FactoryStep(Func<TokenCredential, IOperatorRegistry> registry, string suffix, string principalId, OperatorOptions options, TimeProvider time) : IOperatorStep
+public sealed class FactoryStep(Func<TokenCredential, IOperatorRegistry> registry, string suffix, string principalId, TimeProvider time) : IOperatorStep
 {
     public string Name => "factory";
 
@@ -18,7 +18,9 @@ public sealed class FactoryStep(Func<TokenCredential, IOperatorRegistry> registr
 
     public string PrincipalId => principalId;
 
-    public ApprovalPolicy Policy { get; } = new("tempo-operator-factory", options.RepositoryId, options.RepositoryOwnerId, "tempo-factory");
+    public string Audience => "tempo-operator-factory";
+
+    public string Environment => "tempo-factory";
 
     public async Task<Func<CancellationToken, Task<JsonObject>>> PrepareAsync(JsonObject input, TokenCredential caller, CancellationToken cancellationToken)
     {
