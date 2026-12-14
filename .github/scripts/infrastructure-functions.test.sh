@@ -61,6 +61,8 @@ for needle in "'AzureWebJobsStorage__credential', 'managedidentity'" \
   "variables('deviceApiSettings')"; do
   grep -Fq "$needle" <<<"$settings" || fail "app settings lack: $needle"
 done
+readers=$(jq -c '[.[] | select(.type == "Microsoft.Authorization/roleAssignments")]' <<<"$fn")
+check 'operators only read the worker site, to confirm its host before sending a token' 'length == 1 and .[0].copy.count == "[length(createArray(parameters(\u0027factoryPrincipal\u0027), parameters(\u0027bootstrapPrincipal\u0027), parameters(\u0027restorePrincipal\u0027)))]" and (.[0].properties.roleDefinitionId | test("acdd72a7-3385-48ef-bd42-f606fba81ae7")) and (.[0].scope | test("variables\\(.apps.\\)\\[1\\]"))' "$readers"
 if grep -Eq "'AzureWebJobsStorage'|FUNCTIONS_WORKER_RUNTIME|FUNCTIONS_EXTENSION_VERSION|AccountKey" <<<"$settings"; then
   fail 'connection string or deprecated Flex setting'
 fi

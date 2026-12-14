@@ -106,6 +106,13 @@ resource logs 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = [for 
   scope: sites[i]
   properties: { workspaceId: workspaceId, logs: [{ category: 'FunctionAppLogs', enabled: true }] }
 }]
+// The operator workflows confirm the worker host belongs to this deployment before they send
+// it a data-plane token, so a lost or reassigned host name can never receive one.
+resource operatorRead 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for principal in [factoryPrincipal, bootstrapPrincipal, restorePrincipal]: {
+  name: guid(sites[1].id, principal, 'reader')
+  scope: sites[1]
+  properties: { principalId: principal, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7') }
+}]
 output deviceApiName string = sites[0].name
 output workerAppName string = sites[1].name
 output deviceApiHostName string = sites[0].properties.defaultHostName

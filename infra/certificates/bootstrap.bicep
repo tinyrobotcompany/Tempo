@@ -26,7 +26,9 @@ var delegableRoles = {
     'b86a8fe4-44ce-4948-aee5-eccb2c155cd7' // Key Vault Secrets Officer
   ]
   ops: []
-  compute: []
+  compute: [
+    'acdd72a7-3385-48ef-bd42-f606fba81ae7' // Reader (operators confirm the worker host name)
+  ]
 }
 resource groups 'Microsoft.Resources/resourceGroups@2024-03-01' = [for concern in concerns: {
   name: 'rg-${project}-${location}-${concern}'
