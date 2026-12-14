@@ -16,7 +16,7 @@ pem=$(base64 -d <<<"$b64" 2>/dev/null) || { echo 'Public key is not valid base64
 # Only a single P-256 PUBLIC key is accepted; anything private is refused unread.
 if grep -qi private <<<"$pem"; then echo 'Refusing: that is not a public key. Do not share it.' >&2; exit 1; fi
 [[ $(grep -c -- '-----BEGIN PUBLIC KEY-----' <<<"$pem") == 1 ]] || { echo 'Expected exactly one PEM public key' >&2; exit 1; }
-openssl pkey -pubin -noout -text <<<"$pem" 2>/dev/null | grep -q 'prime256v1\|P-256' || { echo 'Not an EC P-256 public key' >&2; exit 1; }
+grep -q 'prime256v1\|P-256' <<<"$(openssl pkey -pubin -noout -text <<<"$pem" 2>/dev/null)" || { echo 'Not an EC P-256 public key' >&2; exit 1; }
 [[ "$serial" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo 'Serial must be 1-64 letters, digits, dot, underscore or dash' >&2; exit 1; }
 id=$(openssl pkey -pubin -outform DER <<<"$pem" | shasum -a 256 | cut -c1-32)
 [[ "$expected" == "$id" ]] || { echo "Device ID $id does not match the expected ID; check you copied the right unit's key" >&2; exit 1; }

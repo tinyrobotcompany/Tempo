@@ -21,7 +21,8 @@ openssl pkey -in "$tmp/private.pem" -pubout -out "$tmp/public.pem"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | openssl pkey -pubout > "$tmp/rsa.pem"
 id=$(openssl pkey -pubin -in "$tmp/public.pem" -outform DER | shasum -a 256 | cut -c1-32)
 export CALLS="$tmp/calls" SENT_BODY="$tmp/sent" GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$tmp/summary"
-export MANUFACTURING_PUBLIC_KEY_B64=$(base64 < "$tmp/public.pem" | tr -d '\n') MANUFACTURING_SERIAL=P4-PROTO-001 EXPECTED_DEVICE_ID=$id
+MANUFACTURING_PUBLIC_KEY_B64=$(base64 < "$tmp/public.pem" | tr -d '\n')
+export MANUFACTURING_PUBLIC_KEY_B64 MANUFACTURING_SERIAL=P4-PROTO-001 EXPECTED_DEVICE_ID=$id
 run="$tmp/repo/scripts/factory-register.sh"
 
 : > "$CALLS"; out=$(bash "$run")
@@ -42,12 +43,12 @@ for scenario in outside-actions local-flag private-key rsa-key two-keys bad-base
     case "$scenario" in
       outside-actions) unset GITHUB_ACTIONS ;;
       local-flag) extra=(--i-am-the-operator) ;;
-      private-key) export MANUFACTURING_PUBLIC_KEY_B64=$(base64 < "$tmp/private.pem" | tr -d '\n') ;;
-      rsa-key) export MANUFACTURING_PUBLIC_KEY_B64=$(base64 < "$tmp/rsa.pem" | tr -d '\n') ;;
-      two-keys) export MANUFACTURING_PUBLIC_KEY_B64=$(cat "$tmp/public.pem" "$tmp/public.pem" | base64 | tr -d '\n') ;;
+      private-key) MANUFACTURING_PUBLIC_KEY_B64=$(base64 < "$tmp/private.pem" | tr -d '\n'); export MANUFACTURING_PUBLIC_KEY_B64 ;;
+      rsa-key) MANUFACTURING_PUBLIC_KEY_B64=$(base64 < "$tmp/rsa.pem" | tr -d '\n'); export MANUFACTURING_PUBLIC_KEY_B64 ;;
+      two-keys) MANUFACTURING_PUBLIC_KEY_B64=$(cat "$tmp/public.pem" "$tmp/public.pem" | base64 | tr -d '\n'); export MANUFACTURING_PUBLIC_KEY_B64 ;;
       bad-base64) export MANUFACTURING_PUBLIC_KEY_B64='not base64!' ;;
       serial-empty) export MANUFACTURING_SERIAL= ;;
-      serial-long) export MANUFACTURING_SERIAL=$(printf 'a%.0s' $(seq 65)) ;;
+      serial-long) MANUFACTURING_SERIAL=$(printf 'a%.0s' $(seq 65)); export MANUFACTURING_SERIAL ;;
       serial-chars) export MANUFACTURING_SERIAL='P4 001;rm' ;;
       wrong-id) export EXPECTED_DEVICE_ID=00000000000000000000000000000000 ;;
       no-id) export EXPECTED_DEVICE_ID= ;;
