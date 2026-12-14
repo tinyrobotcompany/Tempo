@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Tempo.Certificates.Application\Tempo.Certificates.Application.csproj" />
     <ProjectReference Include="..\Tempo.Certificates.Infrastructure\Tempo.Certificates.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>

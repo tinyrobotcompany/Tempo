@@ -95,8 +95,20 @@ public sealed class WorkerHostTests
     }
 
     [Fact]
-    public void The_worker_references_only_infrastructure() =>
-        Assert.Equal(["Tempo.Certificates.Infrastructure"], ArchitectureRules.ProjectReferences("Tempo.Certificates.Worker"));
+    public void The_worker_references_the_application_it_composes_and_infrastructure_only() =>
+        Assert.Equal(["Tempo.Certificates.Application", "Tempo.Certificates.Infrastructure"], ArchitectureRules.ProjectReferences("Tempo.Certificates.Worker").Order(StringComparer.Ordinal));
+
+    /// <summary>The host discovers functions only from the SDK-generated functions.metadata, never by reflection.</summary>
+    [Fact]
+    public void The_build_generates_metadata_for_exactly_the_two_lane_timers()
+    {
+        var metadata = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "functions.metadata")))!.AsArray();
+
+        Assert.Equal(
+            [("DeviceLane", "Tempo.Certificates.Worker.LaneFunctions.DeviceLane", "timerTrigger", "0 * * * * *"), ("DnsLane", "Tempo.Certificates.Worker.LaneFunctions.DnsLane", "timerTrigger", "*/30 * * * * *")],
+            metadata.Select(function => ((string)function!["name"]!, (string)function["entryPoint"]!, (string)function["bindings"]![0]!["type"]!, (string)function["bindings"]![0]!["schedule"]!)).Order());
+        Assert.All(metadata, function => Assert.Equal(("Tempo.Certificates.Worker.dll", "dotnet-isolated"), ((string)function!["scriptFile"]!, (string)function["language"]!)));
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
