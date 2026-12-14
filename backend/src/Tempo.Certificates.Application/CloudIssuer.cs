@@ -43,6 +43,9 @@ public sealed class CloudIssuer : ICertificateIssuer
         this.logger = logger;
     }
 
+    /// <summary>The account URL prefix for a CA, or null for an unknown one.</summary>
+    public static string? AccountPrefix(string environment) => AccountPrefixes.GetValueOrDefault(environment);
+
     private string AccountUriSecret => "acme-account-uri-" + environment;
 
     public async Task<IssuedCertificate> IssueAsync(string hostname, string csr, IIssuanceProgress progress, CancellationToken cancellationToken)
