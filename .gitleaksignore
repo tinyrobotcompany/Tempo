@@ -6,3 +6,6 @@
 # Public ECDSA test signature under the "other_key" field of the identity
 # contract vectors (throwaway key generated for the tests), not a credential.
 bc3174d881be0aec042307b59bdb26338954fab7:backend/tests/contract/v1/identity-vectors.json:generic-api-key:5
+# Two openssl-generated test public keys (SubjectPublicKeyInfo) in the registry backup
+# format fixture; their private halves were discarded. Public keys, not credentials.
+41bc3470537df36fe689845929db400aee9e8306:backend/tests/Tempo.Certificates.Application.Tests/Fixtures/registry-backup-v1.json:generic-api-key:1
