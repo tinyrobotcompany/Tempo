@@ -19,7 +19,7 @@ param backendBuildRunId string = '49246505145'
 @description('SHA-256 of the SHA256SUMS of the promoted package, which pins both app zips.')
 param backendPackageSha256 string = '52f677a1e4f5c2eb26617f9d48fe917432cc66533b3a2da6d9935448dff0a33d'
 @allowed(['staging', 'production'])
-param acmeEnvironment string = 'staging'
+param acmeEnvironment string = 'production'
 param dnsDomain string = 'tinyrobotcompany.io'
 param deviceSuffix string = 'tempo.tinyrobotcompany.io'
 @secure()
