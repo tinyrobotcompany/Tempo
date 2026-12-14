@@ -42,16 +42,19 @@ public sealed class DeviceEndpoint(Func<bool> admit, Func<ReadOnlyMemory<byte>, 
 
     public static ContractResponse NotFound { get; } = Detail(404, "Not Found");
 
-    private static ContractResponse MethodNotAllowed { get; } = Detail(405, "Method Not Allowed");
+    // Starlette names the route's only method in Allow.
+    private static ContractResponse PostOnly { get; } = Detail(405, "Method Not Allowed", ("Allow", "POST"));
+
+    private static ContractResponse GetOnly { get; } = Detail(405, "Method Not Allowed", ("Allow", "GET"));
 
     public static ContractResponse Health(HttpRequest request) =>
-        HttpMethods.IsGet(request.Method) ? new(200, Write(writer => writer.WriteString("status", "ok")), []) : MethodNotAllowed;
+        HttpMethods.IsGet(request.Method) ? new(200, Write(writer => writer.WriteString("status", "ok")), []) : GetOnly;
 
     public async Task<ContractResponse> DeviceAsync(HttpRequest request, CancellationToken cancellationToken)
     {
         if (!HttpMethods.IsPost(request.Method))
         {
-            return MethodNotAllowed;
+            return PostOnly;
         }
 
         if (!admit())
@@ -128,8 +131,8 @@ public sealed class DeviceEndpoint(Func<bool> admit, Func<ReadOnlyMemory<byte>, 
     private static ContractResponse Error(int status, string code, (string, string)[] headers) =>
         new(status, Write(writer => writer.WriteString("error", code)), headers);
 
-    private static ContractResponse Detail(int status, string detail) =>
-        new(status, Write(writer => writer.WriteString("detail", detail)), []);
+    private static ContractResponse Detail(int status, string detail, params (string Name, string Value)[] headers) =>
+        new(status, Write(writer => writer.WriteString("detail", detail)), headers);
 
     private static byte[] Write(Action<Utf8JsonWriter> properties)
     {
