@@ -10,4 +10,4 @@ Add the DeviceRegistry backup and restore to the .NET worker (design 9). This re
   - With a name, it validates every row against its public key and rejects the whole backup if one row does not match. It then compares the backup with the live registry.
   - With `apply: true`, it only adds missing rows: it never updates a row, and `DeviceState` is untouched.
 
-New app settings: `BACKUP_BLOB_ENDPOINT`, `BACKUP_CLIENT_ID`, `RESTORE_PRINCIPAL_ID`. Not deployed yet.
+New app settings: `BACKUP_BLOB_ENDPOINT`, `BACKUP_CLIENT_ID`, `RESTORE_PRINCIPAL_ID`. A missing or invalid backup setting never stops the worker: each daily run then logs `registry_backup_failed`, and the restore route is not served. Not deployed yet.
