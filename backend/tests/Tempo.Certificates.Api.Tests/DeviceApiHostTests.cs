@@ -37,7 +37,27 @@ public sealed class DeviceApiHostTests
 
         Assert.Equal(405, ((ContractResult)await functions.Device(context.Request)).Response.Status);
         Assert.Equal(200, ((ContractResult)functions.Health(context.Request)).Response.Status);
-        Assert.Equal(404, ((ContractResult)functions.Fallback(context.Request)).Response.Status);
+        Assert.Equal(404, ((ContractResult)await functions.Fallback(context.Request)).Response.Status);
+    }
+
+    // The Functions host may match the {*path} catch-all before a literal route (seen live on
+    // 2026-12-14: /health returned 404), so the fallback serves the contract paths itself.
+    [Theory]
+    [InlineData("GET", "/health", 200)]
+    [InlineData("POST", "/health", 405)]
+    [InlineData("GET", "/v1/device", 405)]
+    [InlineData("GET", "/HEALTH", 404)]
+    [InlineData("GET", "/health/x", 404)]
+    [InlineData("GET", "/", 404)]
+    public async Task The_fallback_answers_contract_paths_exactly_as_their_routes(string method, string path, int status)
+    {
+        using var provider = Services(Settings);
+        var functions = new DeviceFunctions(provider.GetRequiredService<DeviceEndpoint>());
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Request.Method = method;
+        context.Request.Path = path;
+
+        Assert.Equal(status, ((ContractResult)await functions.Fallback(context.Request)).Response.Status);
     }
 
     [Theory]

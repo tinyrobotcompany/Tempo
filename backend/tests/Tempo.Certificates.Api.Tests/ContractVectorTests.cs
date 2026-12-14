@@ -120,7 +120,7 @@ public sealed class ContractVectorTests(Azurite azurite)
         {
             "/v1/device" => await functions.Device(request),
             "/health" => functions.Health(request),
-            _ => functions.Fallback(request),
+            _ => await functions.Fallback(request),
         };
         await result.ExecuteResultAsync(new ActionContext { HttpContext = context });
 
