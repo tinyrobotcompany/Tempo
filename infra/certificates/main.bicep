@@ -14,6 +14,10 @@ param generation string = '1'
 @description('Reviewed image digest from the image-build workflow; empty deploys the foundation only.')
 param imageDigest string = '30bdf6688868aad851b0387ba015eb1ea89de00fd9d04e647a9c764fca10d628'
 var deployCompute = !empty(imageDigest)
+@description('Run ID of the promoted backend package build (design 6.3); empty deploys no package.')
+param backendBuildRunId string = ''
+@description('SHA-256 of the SHA256SUMS of the promoted package, which pins both app zips.')
+param backendPackageSha256 string = ''
 @allowed(['staging', 'production'])
 param acmeEnvironment string = 'staging'
 param dnsDomain string = 'tinyrobotcompany.io'
@@ -25,6 +29,8 @@ param alertEmail string
 var prefix = '${project}-${location}'
 var unique = uniqueString(subscription().id, project, location, generation)
 var concerns = ['network', 'data', 'security', 'ops', 'compute']
+// Functions host IDs, the path prefixes each app may use in the shared host containers.
+var hostIds = { api: 'tempo-device-api', worker: 'tempo-worker' }
 // Groups and GitHub federation are established once by bootstrap.bicep.
 resource groups 'Microsoft.Resources/resourceGroups@2024-03-01' existing = [for concern in concerns: {
   name: 'rg-${project}-${location}-${concern}'
@@ -50,6 +56,9 @@ module data 'data.bicep' = {
     workerPrincipal: security.outputs.workerPrincipal
     factoryPrincipal: security.outputs.factoryPrincipal
     bootstrapPrincipal: security.outputs.bootstrapPrincipal
+    backupPrincipal: security.outputs.backupPrincipal
+    restorePrincipal: security.outputs.restorePrincipal
+    hostIds: hostIds
   }
 }
 module endpoints 'endpoints.bicep' = {
@@ -63,6 +72,8 @@ module endpoints 'endpoints.bicep' = {
     vaultZone: network.outputs.vaultZone
     storageId: data.outputs.storageId
     vaultId: security.outputs.vaultId
+    hostStorageId: data.outputs.hostStorageId
+    blobZone: network.outputs.blobZone
   }
 }
 module ops 'ops.bicep' = {
@@ -110,3 +121,37 @@ output resourceGroups array = [for concern in concerns: 'rg-${project}-${locatio
 output storageAccountName string = data.outputs.storageName
 output apiName string = deployCompute ? '${prefix}-api' : ''
 output workerName string = deployCompute ? '${prefix}-worker' : ''
+module functions 'functions.bicep' = {
+  name: '${prefix}-functions'
+  scope: groups[4]
+  params: {
+    location: location
+    prefix: prefix
+    subnet: network.outputs.functionsSubnet
+    workspaceId: ops.outputs.workspaceResourceId
+    hostBlobEndpoint: data.outputs.hostBlobEndpoint
+    identities: {
+      api: { id: security.outputs.apiIdentity, client: security.outputs.apiClient }
+      worker: { id: security.outputs.workerIdentity, client: security.outputs.workerClient }
+      backup: { id: security.outputs.backupIdentity, client: security.outputs.backupClient }
+    }
+    tableEndpoint: data.outputs.endpoint
+    vaultUrl: security.outputs.vaultUrl
+    dnsDomain: dnsDomain
+    deviceSuffix: deviceSuffix
+    acmeEnvironment: acmeEnvironment
+    factoryPrincipal: security.outputs.factoryPrincipal
+    bootstrapPrincipal: security.outputs.bootstrapPrincipal
+    restorePrincipal: security.outputs.restorePrincipal
+  }
+  // Host storage and the vault are reached only through their private endpoints.
+  dependsOn: [endpoints]
+}
+// Read by scripts/infrastructure/deploy-backend.sh after this deployment.
+output backendBuildRunId string = backendBuildRunId
+output backendPackageSha256 string = backendPackageSha256
+output functionsResourceGroup string = groups[4].name
+output deviceApiName string = functions.outputs.deviceApiName
+output workerAppName string = functions.outputs.workerAppName
+output deviceApiHostName string = functions.outputs.deviceApiHostName
+output customDomainVerificationId string = functions.outputs.customDomainVerificationId

@@ -26,3 +26,5 @@ jobs:
         run: bash .github/scripts/delegation.test.sh build-host/infrastructure/bootstrap.json
       - name: Check alert rules
         run: bash .github/scripts/infrastructure-alerts.test.sh build-host/infrastructure/template.json
+      - name: Check Functions apps isolation
+        run: bash .github/scripts/infrastructure-functions.test.sh build-host/infrastructure/template.json

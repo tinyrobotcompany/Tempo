@@ -16,7 +16,7 @@ fi
 # Secure, required, no default: a missing secret cannot silently disable email.
 jq -e '.parameters.alertEmail | .type == "securestring" and (has("defaultValue") | not) and .minLength >= 6' "$template" >/dev/null \
   || fail 'alertEmail must be a required secure parameter'
-ops=$(jq -c '[.. | objects | select(.properties.template.variables.alerts?) | .properties] | select(length == 1) | .[0]' "$template")
+ops=$(jq -c '[.. | objects | select(.properties?.template?.variables?.alerts?) | .properties] | select(length == 1) | .[0]' "$template")
 [[ -n "$ops" ]] || fail 'ops module with alert definitions not found once'
 input="[parameters('alertEmail')]"
 jq -e --arg input "$input" '.parameters.alertEmail.value == $input' <<<"$ops" >/dev/null || fail 'ops does not receive the deployment input'

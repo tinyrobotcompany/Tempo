@@ -46,8 +46,9 @@ The grants allow resource management in the five Tempo groups, plus subscription
 deployment records. Role administration is ABAC-conditioned per group: the
 identity may assign only the runtime roles `main.bicep` uses in that group, only
 to service principals and never to itself, and may delete only those roles'
-assignments. Groups whose workload assigns no roles (network, ops, compute) allow
-no role administration. Owner, User Access Administrator and RBAC Administrator
+assignments. Groups whose workload assigns no roles (network, ops) allow no role
+administration. In compute the only delegable role is Reader, which the workload
+grants on the worker site alone to the operator identities. Owner, User Access Administrator and RBAC Administrator
 are never delegable. CI fails if `delegableRoles` in `bootstrap.bicep` differs
 from the roles the workload modules assign, so adding a runtime role needs both
 changes in one reviewed PR and an operator re-run of bootstrap.
