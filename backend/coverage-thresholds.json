@@ -4,6 +4,7 @@
     "Tempo.Certificates.Domain": 95,
     "Tempo.Certificates.Application": 90,
     "Tempo.Certificates.Infrastructure": 80,
-    "Tempo.Certificates.Api": 80
+    "Tempo.Certificates.Api": 80,
+    "Tempo.Certificates.Worker": 80
   }
 }
