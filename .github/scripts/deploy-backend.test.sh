@@ -26,7 +26,10 @@ echo "az $*" >> "$CALLS"
 [[ "$*" == *'--subscription subscription'* ]] || exit 91
 case "$1 $2 $3" in
   'functionapp deployment source') [[ "$*" == *'-g rg-tempo-functions'* ]] || exit 92 ;;
-  'functionapp show --subscription') [[ "$*" == *'-n func-tempo-api '* ]] && echo func-tempo-api.azurewebsites.net ;;
+  # Like Azure for a Flex app: the top-level defaultHostName is empty; only the
+  # ARM resource carries properties.defaultHostName (seen live on 2026-12-14).
+  'functionapp show --subscription') ;;
+  'resource show --subscription') [[ "$*" == *'-n func-tempo-api '* && "$*" == *'--resource-type Microsoft.Web/sites '* && "$*" == *'--query properties.defaultHostName '* ]] && echo func-tempo-api.azurewebsites.net ;;
   'functionapp function list')
     if [[ "$*" == *'-n func-tempo-api'* ]]; then printf '%s\n' ${MOCK_API_FUNCTIONS:-func-tempo-api/Device func-tempo-api/Fallback func-tempo-api/Health}
     else printf '%s\n' ${MOCK_WORKER_FUNCTIONS:-func-tempo-worker/DeviceLane func-tempo-worker/DnsLane func-tempo-worker/OperatorCaAccount func-tempo-worker/OperatorFactory func-tempo-worker/OperatorRegistryRestore func-tempo-worker/RegistryBackup}; fi ;;
