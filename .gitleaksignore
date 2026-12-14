@@ -6,3 +6,7 @@
 # Public ECDSA test signature under the "other_key" field of the identity
 # contract vectors (throwaway key generated for the tests), not a credential.
 bc3174d881be0aec042307b59bdb26338954fab7:backend/tests/contract/v1/identity-vectors.json:generic-api-key:5
+# Fixed test nonces in the nonce-sweep contract vectors (expired_nonces_swept,
+# unexpired_nonce_kept); deterministic request values, not credentials.
+8cfba9607144ca408ade112ada68348ff5ebb2ed:backend/tests/contract/v1/vectors.json:generic-api-key:53
+8cfba9607144ca408ade112ada68348ff5ebb2ed:backend/tests/contract/v1/vectors.json:generic-api-key:54
