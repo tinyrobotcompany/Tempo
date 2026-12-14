@@ -13,7 +13,7 @@ namespace Tempo.Certificates.Worker;
 /// approval-gated <c>tempo-ca-bootstrap</c> environment. The app holds no
 /// Secrets Officer rights itself.
 /// </summary>
-public sealed class CaAccountStep(Func<TokenCredential, IBootstrapVault> vault, IAcmeRegistrar registrar, string principalId, OperatorOptions options, ILogger logger) : IOperatorStep
+public sealed class CaAccountStep(Func<TokenCredential, IBootstrapVault> vault, IAcmeRegistrar registrar, string principalId, ILogger logger) : IOperatorStep
 {
     public string Name => "ca-account";
 
@@ -21,7 +21,9 @@ public sealed class CaAccountStep(Func<TokenCredential, IBootstrapVault> vault, 
 
     public string PrincipalId => principalId;
 
-    public ApprovalPolicy Policy { get; } = new("tempo-operator-ca-account", options.RepositoryId, options.RepositoryOwnerId, "tempo-ca-bootstrap");
+    public string Audience => "tempo-operator-ca-account";
+
+    public string Environment => "tempo-ca-bootstrap";
 
     public async Task<Func<CancellationToken, Task<JsonObject>>> PrepareAsync(JsonObject input, TokenCredential caller, CancellationToken cancellationToken)
     {

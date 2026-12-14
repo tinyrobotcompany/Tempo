@@ -19,6 +19,7 @@ public sealed class OperatorEndpointTests
     private readonly FakeStep step;
     private Func<Approval> verify = () => new Approval("jti-1", 1_800_000_300);
     private bool claimed = true;
+    private bool unconfigured;
 
     public OperatorEndpointTests() => step = new FakeStep(calls);
 
@@ -39,9 +40,56 @@ public sealed class OperatorEndpointTests
     public async Task The_routes_are_not_served_on_any_other_host(string host) =>
         Assert.Equal((404, """{"detail":"Not Found"}"""), await Send(host: host));
 
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    [InlineData("OPTIONS")]
+    [InlineData("DELETE")]
+    public async Task Only_post_is_allowed(string method)
+    {
+        Assert.Equal((405, """{"detail":"Method Not Allowed"}"""), await Send(method: method));
+        Assert.Equal(["operator_step_failed step=factory error=method_not_allowed"], logs.Lines);
+    }
+
     [Fact]
-    public async Task Only_post_is_allowed() =>
-        Assert.Equal((405, """{"detail":"Method Not Allowed"}"""), await Send(method: "GET"));
+    public async Task Without_relay_settings_no_route_is_served()
+    {
+        unconfigured = true;
+
+        Assert.Equal((404, """{"detail":"Not Found"}"""), await Send());
+        Assert.Empty(calls);
+        Assert.Empty(logs.Lines);
+    }
+
+    [Fact]
+    public async Task A_step_without_its_principal_is_not_served()
+    {
+        step.Principal = "";
+
+        Assert.Equal((404, """{"detail":"Not Found"}"""), await Send());
+        Assert.Empty(calls);
+    }
+
+    [Theory]
+    [InlineData("body", "request_too_large")]
+    [InlineData("approval", "approval_invalid")]
+    [InlineData("token", "token_mismatch")]
+    [InlineData("json", "invalid_request")]
+    [InlineData("replay", "approval_replayed")]
+    public async Task Every_denial_is_audited_with_its_code_only(string denial, string code)
+    {
+        claimed = denial != "replay";
+        await (denial switch
+        {
+            "body" => Send(body: new string(' ', 8193)),
+            "approval" => Send(approval: null),
+            "token" => Send(authorization: null),
+            "json" => Send(body: "[]"),
+            _ => Send(),
+        });
+
+        Assert.Equal(["operator_step_failed step=factory error=" + code], logs.Lines);
+    }
 
     [Fact]
     public async Task A_body_over_8_kb_is_refused_before_any_check()
@@ -108,7 +156,7 @@ public sealed class OperatorEndpointTests
 
         Assert.Equal((403, """{"error":"access_denied"}"""), await Send());
         Assert.DoesNotContain("claim jti-1", calls);
-        Assert.Equal(["operator_step_failed step=factory"], logs.Lines);
+        Assert.Equal(["operator_step_failed step=factory error=access_denied"], logs.Lines);
     }
 
     [Fact]
@@ -126,7 +174,7 @@ public sealed class OperatorEndpointTests
         step.RunRejection = new RejectedRequestException("device_already_registered", 409);
 
         Assert.Equal((409, """{"error":"device_already_registered"}"""), await Send());
-        Assert.Equal(["operator_step_failed step=factory"], logs.Lines);
+        Assert.Equal(["operator_step_failed step=factory error=device_already_registered"], logs.Lines);
     }
 
     [Fact]
@@ -137,7 +185,7 @@ public sealed class OperatorEndpointTests
         var response = await Send();
 
         Assert.Equal((500, """{"error":"operator_step_failed"}"""), response);
-        Assert.Equal(["operator_step_failed step=factory"], logs.Lines);
+        Assert.Equal(["operator_step_failed step=factory error=operator_step_failed"], logs.Lines);
         Assert.DoesNotContain(logs.Lines, line => line.Contains(Bearer, StringComparison.Ordinal) || line.Contains(Approval, StringComparison.Ordinal));
     }
 
@@ -153,6 +201,7 @@ public sealed class OperatorEndpointTests
         release.SetResult();
 
         Assert.Equal((429, """{"error":"busy"}"""), (second.Status, second.Text));
+        Assert.Contains("operator_step_failed step=factory error=busy", logs.Lines);
         Assert.Equal(200, (await first).Status);
         Assert.Equal(200, (await endpoint.RunAsync(Request(), step, Token)).Status);
     }
@@ -165,10 +214,11 @@ public sealed class OperatorEndpointTests
     private static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private OperatorEndpoint Endpoint() => new(
-        new OperatorOptions(Host, "tenant", "1001", "2002"),
+        unconfigured ? null : new OperatorOptions(Host, "tenant", "1001", "2002"),
         (token, policy, _) =>
         {
             Assert.Equal(Approval, token);
+            Assert.Equal(new ApprovalPolicy("tempo-operator-factory", "1001", "2002", "tempo-factory"), policy);
             calls.Add("verify " + policy.Audience);
             return Task.FromResult(verify());
         },
@@ -220,9 +270,13 @@ public sealed class OperatorEndpointTests
 
         public string Resource => "https://storage.azure.com";
 
-        public string PrincipalId => "factory";
+        public string Principal { get; set; } = "factory";
 
-        public ApprovalPolicy Policy { get; } = new("tempo-operator-factory", "1001", "2002", "tempo-factory");
+        public string PrincipalId => Principal;
+
+        public string Audience => "tempo-operator-factory";
+
+        public string Environment => "tempo-factory";
 
         public Exception? Rejection { get; set; }
 

@@ -52,20 +52,40 @@ public sealed class WorkerHostTests
     [Fact]
     public async Task The_factory_route_answers_through_the_relay_with_no_store()
     {
-        using var provider = Services(Settings);
+        Assert.Equal(404, await FactoryOnOperatorHost(Settings, "enroll.tempo.tinyrobotcompany.io"));
+    }
+
+    [Theory]
+    [InlineData("OPERATOR_HOST")]
+    [InlineData("OPERATOR_TENANT_ID")]
+    [InlineData("OPERATOR_REPOSITORY_ID")]
+    [InlineData("OPERATOR_REPOSITORY_OWNER_ID")]
+    [InlineData("FACTORY_PRINCIPAL_ID")]
+    public async Task Without_a_relay_setting_the_lanes_still_start_and_the_route_is_not_served(string name)
+    {
+        var settings = new Dictionary<string, string?>(Settings) { [name] = null };
+        using var provider = Services(settings);
+
+        Assert.NotNull(ActivatorUtilities.CreateInstance<LaneFunctions>(provider));
+        Assert.Equal(404, await FactoryOnOperatorHost(settings, "func-tempo-worker.azurewebsites.net"));
+    }
+
+    private static async Task<int> FactoryOnOperatorHost(Dictionary<string, string?> settings, string host)
+    {
+        using var provider = Services(settings);
         var functions = ActivatorUtilities.CreateInstance<OperatorFunctions>(provider);
         var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
         context.Request.Method = "POST";
-        context.Request.Host = new Microsoft.AspNetCore.Http.HostString("enroll.tempo.tinyrobotcompany.io");
+        context.Request.Host = new Microsoft.AspNetCore.Http.HostString(host);
         context.Response.Body = new MemoryStream();
 
         var result = await functions.Factory(context.Request);
         await result.ExecuteResultAsync(new Microsoft.AspNetCore.Mvc.ActionContext { HttpContext = context });
 
-        Assert.Equal(404, context.Response.StatusCode);
         Assert.Equal("application/json", context.Response.ContentType);
         Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
         Assert.Equal("""{"detail":"Not Found"}""", System.Text.Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));
+        return context.Response.StatusCode;
     }
 
     [Fact]
@@ -122,12 +142,6 @@ public sealed class WorkerHostTests
     [InlineData("DEVICE_SUFFIX", "tempo.example.com")]
     [InlineData("ACME_ENVIRONMENT", "test")]
     [InlineData("FLEET_ISSUANCE_LIMIT", "46")]
-    [InlineData("OPERATOR_HOST", null)]
-    [InlineData("OPERATOR_TENANT_ID", null)]
-    [InlineData("OPERATOR_REPOSITORY_ID", null)]
-    [InlineData("OPERATOR_REPOSITORY_OWNER_ID", null)]
-    [InlineData("FACTORY_PRINCIPAL_ID", null)]
-    [InlineData("BOOTSTRAP_PRINCIPAL_ID", null)]
     [InlineData("FLEET_ISSUANCE_LIMIT", "forty")]
     public void Missing_or_unsafe_settings_fail_at_start_up(string name, string? value)
     {
@@ -139,8 +153,29 @@ public sealed class WorkerHostTests
     }
 
     [Fact]
-    public void The_worker_references_only_infrastructure() =>
-        Assert.Equal(["Tempo.Certificates.Infrastructure"], ArchitectureRules.ProjectReferences("Tempo.Certificates.Worker"));
+    public void The_worker_references_the_application_it_composes_and_infrastructure_only() =>
+        Assert.Equal(["Tempo.Certificates.Application", "Tempo.Certificates.Infrastructure"], ArchitectureRules.ProjectReferences("Tempo.Certificates.Worker").Order(StringComparer.Ordinal));
+
+    /// <summary>The host discovers functions only from the SDK-generated functions.metadata, never by reflection.</summary>
+    [Fact]
+    public void The_build_generates_metadata_for_exactly_the_lane_timers_and_operator_routes()
+    {
+        var metadata = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "functions.metadata")))!.AsArray();
+
+        Assert.Equal(
+            [
+                ("DeviceLane", "Tempo.Certificates.Worker.LaneFunctions.DeviceLane", "timerTrigger", "0 * * * * *"),
+                ("DnsLane", "Tempo.Certificates.Worker.LaneFunctions.DnsLane", "timerTrigger", "*/30 * * * * *"),
+                ("OperatorCaAccount", "Tempo.Certificates.Worker.OperatorFunctions.CaAccount", "httpTrigger", "operator/v1/ca-account"),
+                ("OperatorFactory", "Tempo.Certificates.Worker.OperatorFunctions.Factory", "httpTrigger", "operator/v1/factory"),
+            ],
+            metadata.Select(function => ((string)function!["name"]!, (string)function["entryPoint"]!, (string)function["bindings"]![0]!["type"]!, (string)(function["bindings"]![0]!["schedule"] ?? function["bindings"]![0]!["route"])!)).Order());
+        Assert.All(metadata, function => Assert.Equal(("Tempo.Certificates.Worker.dll", "dotnet-isolated"), ((string)function!["scriptFile"]!, (string)function["language"]!)));
+        // Every method reaches the relay, which answers non-POST itself with an audited 405.
+        Assert.All(
+            metadata.Where(function => (string)function!["bindings"]![0]!["type"]! == "httpTrigger"),
+            function => Assert.Equal(["get", "post", "put", "patch", "delete", "head", "options"], function!["bindings"]![0]!["methods"]!.AsArray().Select(method => (string)method!)));
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
