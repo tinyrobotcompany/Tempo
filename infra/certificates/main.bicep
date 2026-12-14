@@ -15,9 +15,9 @@ param generation string = '1'
 param imageDigest string = '30bdf6688868aad851b0387ba015eb1ea89de00fd9d04e647a9c764fca10d628'
 var deployCompute = !empty(imageDigest)
 @description('Run ID of the promoted backend package build (design 6.3); empty deploys no package.')
-param backendBuildRunId string = ''
+param backendBuildRunId string = '49246505145'
 @description('SHA-256 of the SHA256SUMS of the promoted package, which pins both app zips.')
-param backendPackageSha256 string = ''
+param backendPackageSha256 string = '52f677a1e4f5c2eb26617f9d48fe917432cc66533b3a2da6d9935448dff0a33d'
 @allowed(['staging', 'production'])
 param acmeEnvironment string = 'staging'
 param dnsDomain string = 'tinyrobotcompany.io'
