@@ -10,7 +10,7 @@ using Tempo.Certificates.Architecture;
 namespace Tempo.Certificates.Infrastructure.Tests;
 
 /// <summary>
-/// One Azurite Table emulator for the test run: the locked dev dependency from
+/// One Azurite Table emulator per test assembly: the locked dev dependency from
 /// backend/package.json (installed by scripts/test-backend.sh), on a free
 /// loopback port, in memory, without telemetry, with a random account key.
 /// This checks the real SDK's batches, ETags and typed filters; it is not
