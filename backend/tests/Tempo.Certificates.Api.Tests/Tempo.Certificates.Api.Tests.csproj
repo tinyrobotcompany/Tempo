@@ -13,8 +13,12 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\ArchitectureRules.cs" Link="ArchitectureRules.cs" />
+    <Compile Include="..\Shared\Azurite.cs" Link="Azurite.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tempo.Certificates.Api\Tempo.Certificates.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\contract\v1\vectors.json" Link="contract/v1/vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
