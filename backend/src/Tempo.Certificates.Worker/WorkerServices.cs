@@ -40,6 +40,11 @@ public static class WorkerServices
             Required(configuration, "OPERATOR_REPOSITORY_OWNER_ID"));
         var factoryPrincipal = Required(configuration, "FACTORY_PRINCIPAL_ID");
         var bootstrapPrincipal = Required(configuration, "BOOTSTRAP_PRINCIPAL_ID");
+        var restorePrincipal = Required(configuration, "RESTORE_PRINCIPAL_ID");
+        // The backup identity only reads the registry and adds blobs; the app identity has neither right.
+        var backupCredential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(Required(configuration, "BACKUP_CLIENT_ID")));
+        var blobEndpoint = Required(configuration, "BACKUP_BLOB_ENDPOINT");
+        var backups = AzureClients.BackupContainer(blobEndpoint, backupCredential);
         var suffix = Required(configuration, "DEVICE_SUFFIX");
         var dns = new SpaceshipDnsProviderFactory(OutboundHttp.CreateClient(), Required(configuration, "DNS_DOMAIN"), suffix);
 
@@ -66,6 +71,12 @@ public static class WorkerServices
             caller => new OperatorRegistry(AzureClients.Registry(tables, caller)), suffix, factoryPrincipal, operators, provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton(provider => new CaAccountStep(
             caller => new KeyVaultBootstrapVault(AzureClients.Vault(vaultUrl, caller)), new CertesRegistrar(OutboundHttp.CreateClient()), bootstrapPrincipal, operators, provider.GetRequiredService<ILogger>()));
+        services.AddSingleton(provider => new RegistryRestoreStep(
+            caller => new BlobBackupStore(AzureClients.BackupContainer(blobEndpoint, caller)),
+            caller => new TableRegistryRows(AzureClients.Registry(tables, caller)),
+            suffix, restorePrincipal, operators, provider.GetRequiredService<ILogger>()));
+        services.AddSingleton(provider => new RegistryBackupJob(
+            new TableRegistryRows(AzureClients.Registry(tables, backupCredential)), new BlobBackupStore(backups), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger>()));
         services.AddSingleton<ILaneCycle>(provider => provider.GetRequiredService<WorkerCycle>());
         return services;
     }

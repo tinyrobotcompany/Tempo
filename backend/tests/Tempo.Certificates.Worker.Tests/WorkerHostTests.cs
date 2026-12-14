@@ -23,6 +23,9 @@ public sealed class WorkerHostTests
         ["OPERATOR_REPOSITORY_OWNER_ID"] = "2002",
         ["FACTORY_PRINCIPAL_ID"] = "00000000-0000-0000-0000-000000000003",
         ["BOOTSTRAP_PRINCIPAL_ID"] = "00000000-0000-0000-0000-000000000004",
+        ["RESTORE_PRINCIPAL_ID"] = "00000000-0000-0000-0000-000000000005",
+        ["BACKUP_CLIENT_ID"] = "00000000-0000-0000-0000-000000000006",
+        ["BACKUP_BLOB_ENDPOINT"] = "https://sttempo.blob.core.windows.net",
     };
 
     [Fact]
@@ -38,6 +41,10 @@ public sealed class WorkerHostTests
     }
 
     [Fact]
+    public void The_registry_backup_runs_daily_at_03_17_utc_like_the_python_job() =>
+        Assert.Equal("0 17 3 * * *", typeof(BackupFunctions).GetMethod(nameof(BackupFunctions.RegistryBackup))!.GetParameters()[0].GetCustomAttribute<TimerTriggerAttribute>()!.Schedule);
+
+    [Fact]
     public void The_app_exposes_exactly_the_lane_timers_and_the_operator_routes()
     {
         var functions = typeof(LaneFunctions).Assembly.GetTypes()
@@ -46,7 +53,7 @@ public sealed class WorkerHostTests
             .OfType<string>()
             .Order(StringComparer.Ordinal);
 
-        Assert.Equal(["DeviceLane", "DnsLane", "OperatorCaAccount", "OperatorFactory"], functions);
+        Assert.Equal(["DeviceLane", "DnsLane", "OperatorCaAccount", "OperatorFactory", "OperatorRegistryRestore", "RegistryBackup"], functions);
     }
 
     [Fact]
@@ -112,6 +119,7 @@ public sealed class WorkerHostTests
         Assert.NotNull(host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<WorkerOptions>>().Value);
         Assert.NotNull(ActivatorUtilities.CreateInstance<LaneFunctions>(host.Services));
         Assert.NotNull(ActivatorUtilities.CreateInstance<OperatorFunctions>(host.Services));
+        Assert.NotNull(ActivatorUtilities.CreateInstance<BackupFunctions>(host.Services));
     }
 
     [Theory]
@@ -128,6 +136,10 @@ public sealed class WorkerHostTests
     [InlineData("OPERATOR_REPOSITORY_OWNER_ID", null)]
     [InlineData("FACTORY_PRINCIPAL_ID", null)]
     [InlineData("BOOTSTRAP_PRINCIPAL_ID", null)]
+    [InlineData("RESTORE_PRINCIPAL_ID", null)]
+    [InlineData("BACKUP_CLIENT_ID", null)]
+    [InlineData("BACKUP_BLOB_ENDPOINT", null)]
+    [InlineData("BACKUP_BLOB_ENDPOINT", "https://sttempo.table.core.windows.net")]
     [InlineData("FLEET_ISSUANCE_LIMIT", "forty")]
     public void Missing_or_unsafe_settings_fail_at_start_up(string name, string? value)
     {
