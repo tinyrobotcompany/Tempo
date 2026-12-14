@@ -11,6 +11,8 @@ public static class WorkerHost
     public static IHost Build(string[] args)
     {
         var builder = FunctionsApplication.CreateBuilder(args);
+        // ASP.NET Core integration for the operator relay routes.
+        builder.ConfigureFunctionsWebApplication();
         builder.Services.AddWorker(builder.Configuration);
         return builder.Build();
     }
