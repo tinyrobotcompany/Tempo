@@ -104,6 +104,11 @@ jobs:
             --template-file build-host/infrastructure/template.json \
             --query properties.outputs -o json > build-host/infrastructure/outputs.json
           bash scripts/infrastructure/verify.sh build-host/infrastructure/outputs.json
+      # Verifies the promoted package against backendPackageSha256 before deploying it.
+      - name: Deploy the promoted backend package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/infrastructure/deploy-backend.sh build-host/infrastructure/outputs.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: success()
         with:

@@ -1,31 +1,42 @@
 #!/usr/bin/env bash
+# Builds the immutable .NET backend package (design 6.3): one zip per Functions
+# app and SHA256SUMS, published as the assets of a backend-package-<run id>
+# GitHub prerelease. No Azure access: a reviewed PR promotes the package by
+# setting backendPackageSha256 (the SHA-256 of SHA256SUMS) and backendBuildRunId.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash scripts/infrastructure/check-context.sh
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main ]] || { echo 'Expected main push workflow' >&2; exit 1; }
+[[ "${GITHUB_REPOSITORY:-}" == tinyrobotcompany/Tempo ]] || { echo 'Unexpected repository' >&2; exit 1; }
+[[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ && "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] || { echo 'Invalid run metadata' >&2; exit 1; }
+[[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || { echo 'Checkout is not the pushed commit' >&2; exit 1; }
 # Do not publish the superseded shared-product implementation.
-if grep -REq 'WAVEFORM_DEVICE_SUFFIX|WAVEFORM-DEVICE-V1' services/certificates/tempo_certificates; then
+if grep -REq 'WAVEFORM_DEVICE_SUFFIX|WAVEFORM-DEVICE-V1' backend/src; then
   echo 'Merge the Tempo-only backend correction before publishing.' >&2
   exit 1
 fi
-[[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
-mkdir -p build-host
-registry_server=$(az deployment sub show --subscription "$AZURE_SUBSCRIPTION_ID" --name tempo-infrastructure --query properties.outputs.containerRegistry.value -o tsv)
-[[ "$registry_server" =~ ^[a-z0-9]{5,50}\.azurecr\.io$ ]] || { echo 'Missing/invalid Bicep registry output' >&2; exit 1; }
-registry=${registry_server%.azurecr.io}
-repository=tempo-certificates
-tag="$repository:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-# --no-logs returns the completed ARM run object; no registry administrator credentials.
-# Azure CLI resolves --file from the working directory (repository root), not the context.
-az acr build --subscription "$AZURE_SUBSCRIPTION_ID" --registry "$registry" \
-  --image "$tag" --platform linux/amd64 --file services/certificates/Dockerfile --timeout 1200 \
-  --no-logs services/certificates -o json > build-host/certificate-build.json
-jq -e '.status == "Succeeded"' build-host/certificate-build.json >/dev/null
-digest=$(jq -er --arg registry "$registry_server" --arg repository "$repository" \
-  --arg tag "${tag#*:}" '[.outputImages[] | select(.registry == $registry and .repository == $repository and .tag == $tag)] | select(length == 1) | .[0].digest' build-host/certificate-build.json)
-[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Build returned no valid image digest' >&2; exit 1; }
-bash scripts/infrastructure/check-context.sh
-image="$registry_server/$repository@$digest"
-jq -n --arg sha "$GITHUB_SHA" --arg image "$image" --arg digest "${digest#sha256:}" \
-  --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-  '{sha:$sha,image:$image,imageDigest:$digest,run:$run,attempt:$attempt}' > build-host/certificate-image.json
-printf '## Certificate service image\n\nSource: `%s`\n\nImage: `%s`\n\nSelect imageDigest in main.bicep through a reviewed PR. This build does not deploy.\n' "$GITHUB_SHA" "$image" >> "$GITHUB_STEP_SUMMARY"
+
+out=build-host/backend-package
+rm -rf "$out"
+mkdir -p "$out"
+for app in device-api:Tempo.Certificates.Api worker:Tempo.Certificates.Worker; do
+  name=${app%%:*}
+  project=${app#*:}
+  # Locked restore: the package contains exactly the reviewed lock files' dependencies.
+  dotnet publish "backend/src/$project/$project.csproj" -c Release -r linux-x64 --self-contained false \
+    -p:RestoreLockedMode=true -p:Deterministic=true -p:ContinuousIntegrationBuild=true -o "$out/$name"
+  # The Functions host finds the app only through these two files.
+  [[ -f "$out/$name/host.json" && -f "$out/$name/functions.metadata" ]] || { echo "$name: publish output is not a Functions app" >&2; exit 1; }
+  # Fixed timestamps and order, no extra attributes: the same build output gives the same zip.
+  (cd "$out/$name" && find . -exec touch -h -t 198001010000 {} + && find . -type f | LC_ALL=C sort | zip -X -D -q "../$name.zip" -@)
+done
+(cd "$out" && sha256sum device-api.zip worker.zip > SHA256SUMS)
+package=$(sha256sum "$out/SHA256SUMS" | cut -d' ' -f1)
+tag="backend-package-$GITHUB_RUN_ID"
+gh release create "$tag" "$out/device-api.zip" "$out/worker.zip" "$out/SHA256SUMS" \
+  --prerelease --target "$GITHUB_SHA" --title "Backend package $GITHUB_RUN_ID" \
+  --notes "Source $GITHUB_SHA. Promote through a reviewed PR: backendBuildRunId $GITHUB_RUN_ID, backendPackageSha256 $package."
+{
+  printf '## Backend package\n\nSource: `%s`\n\nRelease: `%s`\n\n' "$GITHUB_SHA" "$tag"
+  printf 'backendBuildRunId: `%s`\n\nbackendPackageSha256 (SHA-256 of SHA256SUMS): `%s`\n\n' "$GITHUB_RUN_ID" "$package"
+  printf '```\n%s\n```\n\nThis build does not deploy.\n' "$(cat "$out/SHA256SUMS")"
+} >> "$GITHUB_STEP_SUMMARY"
