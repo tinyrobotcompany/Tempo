@@ -103,9 +103,15 @@ for action in write add/action delete deleteBlobVersion/action permanentDelete/a
 done
 check 'backup adds blobs only' 'length == 1 and .[0].properties.principalId == "[parameters('"'"'backupPrincipal'"'"')]" and (.[0].scope | test("device-registry-backups")) and .[0].properties.conditionVersion == "2.0" and .[0].properties.condition == "[variables('"'"'backupCondition'"'"')]"' "$(role ba92f5b4-2d11-453d-a403-e96b0029c9fe)"
 backup=$(jq -r '.properties.template.variables.backupCondition' <<<"$data")
-for action in read delete deleteBlobVersion/action permanentDelete/action; do
+for action in read delete; do
   grep -Fq "!(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/$action'})" <<<"$backup" || fail "backup condition does not deny $action"
 done
+# Azure rejects a condition naming an action its role lacks (InvalidRoleAssignmentCondition,
+# deployment 2026-12-14). Storage Blob Data Contributor data actions, read with az role definition list:
+contributor=" delete read write move/action add/action "
+while read -r action; do
+  [[ "$contributor" == *" $action "* ]] || fail "backup condition names $action, which Storage Blob Data Contributor does not grant"
+done < <(grep -o "containers/blobs/[A-Za-z/]*'" <<<"$backup" | sed "s|containers/blobs/||; s|'\$||")
 check 'restore alone reads backups' 'length == 1 and .[0].properties.principalId == "[parameters('"'"'restorePrincipal'"'"')]" and (.[0].scope | test("device-registry-backups"))' "$(role 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1)"
 check 'only factory and restore write DeviceRegistry' '[.[] | select(.scope | test("DeviceRegistry")) | .properties.principalId] | sort == ["[parameters('"'"'factoryPrincipal'"'"')]", "[parameters('"'"'restorePrincipal'"'"')]"]' "$(role 0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3)"
 
