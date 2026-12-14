@@ -53,9 +53,13 @@ public static class AzureClients
     public static BlobContainerClient BackupContainer(string endpoint, TokenCredential credential) =>
         new(new Uri(Endpoint(endpoint, ".blob.core.windows.net", "BACKUP_BLOB_ENDPOINT"), "device-registry-backups"), credential, Configure(new BlobClientOptions()));
 
+    public static bool IsBlobEndpoint(string endpoint) => IsEndpoint(endpoint, ".blob.core.windows.net");
+
+    private static bool IsEndpoint(string value, string hostSuffix) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.EndsWith(hostSuffix, StringComparison.Ordinal);
+
     private static Uri Endpoint(string value, string hostSuffix, string setting) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-            && uri.Host.EndsWith(hostSuffix, StringComparison.Ordinal)
-            ? uri
+        IsEndpoint(value, hostSuffix)
+            ? new Uri(value)
             : throw new InvalidOperationException(setting + " must be an Azure HTTPS endpoint ending in " + hostSuffix + ".");
 }

@@ -9,15 +9,15 @@ namespace Tempo.Certificates.Worker;
 public sealed class OperatorFunctions(OperatorEndpoint endpoint, FactoryStep factory, CaAccountStep caAccount, RegistryRestoreStep restore)
 {
     [Function("OperatorFactory")]
-    public async Task<IActionResult> Factory([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", Route = "operator/v1/factory")] HttpRequest request) =>
+    public async Task<IActionResult> Factory([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", "head", "options", Route = "operator/v1/factory")] HttpRequest request) =>
         new OperatorResult(await endpoint.RunAsync(request, factory, request.HttpContext.RequestAborted).ConfigureAwait(false));
 
     [Function("OperatorCaAccount")]
-    public async Task<IActionResult> CaAccount([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", Route = "operator/v1/ca-account")] HttpRequest request) =>
+    public async Task<IActionResult> CaAccount([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", "head", "options", Route = "operator/v1/ca-account")] HttpRequest request) =>
         new OperatorResult(await endpoint.RunAsync(request, caAccount, request.HttpContext.RequestAborted).ConfigureAwait(false));
 
     [Function("OperatorRegistryRestore")]
-    public async Task<IActionResult> RegistryRestore([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", Route = "operator/v1/registry-restore")] HttpRequest request) =>
+    public async Task<IActionResult> RegistryRestore([HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "patch", "delete", "head", "options", Route = "operator/v1/registry-restore")] HttpRequest request) =>
         new OperatorResult(await endpoint.RunAsync(request, restore, request.HttpContext.RequestAborted).ConfigureAwait(false));
 }
 

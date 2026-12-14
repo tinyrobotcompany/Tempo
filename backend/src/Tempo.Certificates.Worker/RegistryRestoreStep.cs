@@ -15,7 +15,7 @@ namespace Tempo.Certificates.Worker;
 /// compares, and with <c>apply</c> only adds missing rows. Never updates;
 /// <c>DeviceState</c> is untouched.
 /// </summary>
-public sealed class RegistryRestoreStep(Func<TokenCredential, IBackupBlobs> blobs, Func<TokenCredential, IRegistryRows> registry, string suffix, string principalId, OperatorOptions options, ILogger logger) : IOperatorStep
+public sealed class RegistryRestoreStep(Func<TokenCredential, IBackupBlobs> blobs, Func<TokenCredential, IRegistryRows> registry, string suffix, string principalId, ILogger logger) : IOperatorStep
 {
     private const int Listed = 10;
 
@@ -25,7 +25,9 @@ public sealed class RegistryRestoreStep(Func<TokenCredential, IBackupBlobs> blob
 
     public string PrincipalId => principalId;
 
-    public ApprovalPolicy Policy { get; } = new("tempo-operator-registry-restore", options.RepositoryId, options.RepositoryOwnerId, "tempo-restore");
+    public string Audience => "tempo-operator-registry-restore";
+
+    public string Environment => "tempo-restore";
 
     public async Task<Func<CancellationToken, Task<JsonObject>>> PrepareAsync(JsonObject input, TokenCredential caller, CancellationToken cancellationToken)
     {

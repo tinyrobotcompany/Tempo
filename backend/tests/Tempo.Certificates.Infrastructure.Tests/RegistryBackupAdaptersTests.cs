@@ -72,9 +72,11 @@ public sealed class RegistryBackupAdaptersTests(Azurite azurite)
     [Theory]
     [InlineData("https://sttempo.blob.core.windows.net", true)]
     [InlineData("http://sttempo.blob.core.windows.net", false)]
+    [InlineData("", false)]
     [InlineData("https://sttempo.table.core.windows.net", false)]
     public void The_backup_container_needs_an_azure_https_blob_endpoint(string endpoint, bool valid)
     {
+        Assert.Equal(valid, AzureClients.IsBlobEndpoint(endpoint));
         var create = () => AzureClients.BackupContainer(endpoint, new NoCredential());
 
         if (valid)

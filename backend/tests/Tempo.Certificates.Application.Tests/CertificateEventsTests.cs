@@ -20,7 +20,7 @@ public sealed class CertificateEventsTests
         CertificateEvents.CaRateLimited(logger);
         CertificateEvents.NonceCleanupBudgetReached(logger, 1000);
         CertificateEvents.OperatorStepCompleted(logger, "factory");
-        CertificateEvents.OperatorStepFailed(logger, "factory");
+        CertificateEvents.OperatorStepFailed(logger, "factory", "busy");
         CertificateEvents.CaAccountReady(logger, "staging", "false");
         CertificateEvents.RegistryBackupCompleted(logger, 2);
         CertificateEvents.RegistryBackupFailed(logger);
@@ -40,7 +40,7 @@ public sealed class CertificateEventsTests
                 "ca_rate_limited",
                 "nonce_cleanup_budget_reached limit=1000",
                 "operator_step_completed step=factory",
-                "operator_step_failed step=factory",
+                "operator_step_failed step=factory error=busy",
                 "ca_account_ready ca=staging created=false",
                 "registry_backup_completed entities=2",
                 "registry_backup_failed",

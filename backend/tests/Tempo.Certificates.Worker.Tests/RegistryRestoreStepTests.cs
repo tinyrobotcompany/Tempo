@@ -9,7 +9,6 @@ public sealed class RegistryRestoreStepTests
 {
     private const string Name = "device-registry/2027/01/15/20270115T080000Z.json";
     private const string Suffix = "tempo.tinyrobotcompany.io";
-    private static readonly OperatorOptions Options = new("worker.host", "tenant", "1001", "2002");
 
     private readonly Blobs blobs = new();
     private readonly Registry registry = new();
@@ -20,7 +19,7 @@ public sealed class RegistryRestoreStepTests
         var step = Step();
 
         Assert.Equal(("registry-restore", "https://storage.azure.com", "restore-oid"), (step.Name, step.Resource, step.PrincipalId));
-        Assert.Equal(new Infrastructure.ApprovalPolicy("tempo-operator-registry-restore", "1001", "2002", "tempo-restore"), step.Policy);
+        Assert.Equal(("tempo-operator-registry-restore", "tempo-restore"), (step.Audience, step.Environment));
     }
 
     [Fact]
@@ -82,7 +81,7 @@ public sealed class RegistryRestoreStepTests
 
     private static TokenCredential Credential => Infrastructure.DataPlaneToken.Credential("e30.eyJleHAiOjF9.c2ln");
 
-    private RegistryRestoreStep Step() => new(_ => blobs, _ => registry, Suffix, "restore-oid", Options, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+    private RegistryRestoreStep Step() => new(_ => blobs, _ => registry, Suffix, "restore-oid", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 
     private sealed class Blobs : IBackupBlobs
     {

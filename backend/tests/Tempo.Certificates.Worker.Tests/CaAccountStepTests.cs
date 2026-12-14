@@ -8,7 +8,6 @@ namespace Tempo.Certificates.Worker.Tests;
 public sealed class CaAccountStepTests
 {
     private const string Terms = "https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf";
-    private static readonly OperatorOptions Options = new("worker.host", "tenant", "1001", "2002");
 
     private readonly Vault vault = new();
     private readonly Registrar registrar = new();
@@ -20,7 +19,7 @@ public sealed class CaAccountStepTests
         var step = Step();
 
         Assert.Equal(("ca-account", "https://vault.azure.net", "bootstrap-oid"), (step.Name, step.Resource, step.PrincipalId));
-        Assert.Equal(new Infrastructure.ApprovalPolicy("tempo-operator-ca-account", "1001", "2002", "tempo-ca-bootstrap"), step.Policy);
+        Assert.Equal(("tempo-operator-ca-account", "tempo-ca-bootstrap"), (step.Audience, step.Environment));
     }
 
     [Fact]
@@ -75,7 +74,7 @@ public sealed class CaAccountStepTests
 
     private static JsonObject Input() => new() { ["ca"] = "staging", ["contact"] = "ops@example.com", ["accepted_terms"] = Terms };
 
-    private CaAccountStep Step() => new(_ => vault, registrar, "bootstrap-oid", Options, logger);
+    private CaAccountStep Step() => new(_ => vault, registrar, "bootstrap-oid", logger);
 
     private sealed class Vault : IBootstrapVault
     {
