@@ -22,6 +22,7 @@ public sealed class WorkerHostTests
         ["OPERATOR_REPOSITORY_ID"] = "1001",
         ["OPERATOR_REPOSITORY_OWNER_ID"] = "2002",
         ["FACTORY_PRINCIPAL_ID"] = "00000000-0000-0000-0000-000000000003",
+        ["BOOTSTRAP_PRINCIPAL_ID"] = "00000000-0000-0000-0000-000000000004",
     };
 
     [Fact]
@@ -37,7 +38,7 @@ public sealed class WorkerHostTests
     }
 
     [Fact]
-    public void The_app_exposes_exactly_the_lane_timers_and_the_factory_route()
+    public void The_app_exposes_exactly_the_lane_timers_and_the_operator_routes()
     {
         var functions = typeof(LaneFunctions).Assembly.GetTypes()
             .SelectMany(type => type.GetMethods())
@@ -45,7 +46,7 @@ public sealed class WorkerHostTests
             .OfType<string>()
             .Order(StringComparer.Ordinal);
 
-        Assert.Equal(["DeviceLane", "DnsLane", "OperatorFactory"], functions);
+        Assert.Equal(["DeviceLane", "DnsLane", "OperatorCaAccount", "OperatorFactory"], functions);
     }
 
     [Fact]
@@ -165,6 +166,7 @@ public sealed class WorkerHostTests
             [
                 ("DeviceLane", "Tempo.Certificates.Worker.LaneFunctions.DeviceLane", "timerTrigger", "0 * * * * *"),
                 ("DnsLane", "Tempo.Certificates.Worker.LaneFunctions.DnsLane", "timerTrigger", "*/30 * * * * *"),
+                ("OperatorCaAccount", "Tempo.Certificates.Worker.OperatorFunctions.CaAccount", "httpTrigger", "operator/v1/ca-account"),
                 ("OperatorFactory", "Tempo.Certificates.Worker.OperatorFunctions.Factory", "httpTrigger", "operator/v1/factory"),
             ],
             metadata.Select(function => ((string)function!["name"]!, (string)function["entryPoint"]!, (string)function["bindings"]![0]!["type"]!, (string)(function["bindings"]![0]!["schedule"] ?? function["bindings"]![0]!["route"])!)).Order());
