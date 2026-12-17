@@ -28,7 +28,9 @@ the chip: once burned they can never be un-burned.
 >   Development-mode flash encryption.
 >
 > Lock down production units only after a passed qualification run has been
-> recorded and reviewed. If the run fails, stop and go to section 7; do not
+> recorded and reviewed, **and** the prototype has passed the
+> [OTA qualification gate](OTA.md#lockdown-and-ota-qualification-gate)
+> (USB re-flash, then OTA), recorded in `docs/commissioning/p4-ota-qualification.md`. If the run fails, stop and go to section 7; do not
 > lock down another board until the failure has been reviewed.
 
 ## What the tools do
