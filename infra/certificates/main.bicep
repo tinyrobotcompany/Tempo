@@ -120,6 +120,7 @@ module compute 'compute.bicep' = if (deployCompute) {
 }
 output enrollmentUrl string = 'https://${enrollHostName}/v1/device'
 output enrollHostName string = enrollHostName
+output enrollCertificateIssued bool = enrollCertificateIssued
 output keyVaultName string = security.outputs.vaultName
 output factoryJob string = deployCompute ? compute!.outputs.factoryJob : ''
 output computeResourceGroup string = groups[4].name

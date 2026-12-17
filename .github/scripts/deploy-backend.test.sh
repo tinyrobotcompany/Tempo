@@ -57,8 +57,8 @@ export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" RELEASE="$tmp/release" AZURE_SUB
 export HEALTH_OK='{"status":"ok"}' DEVICE_OK='{"error":"invalid_fields"}'
 outputs="$tmp/outputs.json"
 write_outputs() {
-  jq -n --arg run "${1-4242}" --arg sha "${2-$good}" --arg api "${3-func-tempo-api}" --arg enroll "${4-enroll.example.test}" \
-    '{enrollHostName:{value:$enroll},backendBuildRunId:{value:$run},backendPackageSha256:{value:$sha},functionsResourceGroup:{value:"rg-tempo-functions"},deviceApiName:{value:$api},workerAppName:{value:"func-tempo-worker"}}' > "$outputs"
+  jq -n --arg run "${1-4242}" --arg sha "${2-$good}" --arg api "${3-func-tempo-api}" --arg enroll "${4-enroll.example.test}" --argjson issued "${5-true}" \
+    '{enrollHostName:{value:$enroll},enrollCertificateIssued:{value:$issued},backendBuildRunId:{value:$run},backendPackageSha256:{value:$sha},functionsResourceGroup:{value:"rg-tempo-functions"},deviceApiName:{value:$api},workerAppName:{value:"func-tempo-worker"}}' > "$outputs"
 }
 run() { (cd "$tmp/repo" && bash scripts/infrastructure/deploy-backend.sh "$outputs"); }
 deployed() { cat "$CALLS" 2>/dev/null | grep -c 'deployment source config-zip' || true; }
@@ -71,6 +71,12 @@ grep -q -- '-n func-tempo-worker --src build-host/backend-package/worker.zip' "$
 grep -q 'Deployed backend package 4242' "$tmp/out"
 # Cutover C2: the custom name answers over a chain curl trusts, never with certificate checks off.
 grep -q 'curl .*https://enroll.example.test/health' "$CALLS"
+if grep -q 'enrollCertificateIssued' "$tmp/out"; then echo 'Warned although the certificate is issued' >&2; exit 1; fi
+# Until the flag is flipped every deployment re-binds without TLS first, so the run says so.
+write_outputs 4242 "$good" func-tempo-api enroll.example.test false
+run > "$tmp/out"
+grep -q '^::warning::.*enrollCertificateIssued' "$tmp/out"
+write_outputs
 
 rm -f "$CALLS"
 write_outputs '' ''

@@ -120,8 +120,17 @@ the binding without them:
 
 | Type | Host | Value |
 |---|---|---|
-| CNAME | `enroll.tempo` | the `deviceApiHostName` output (`<prefix>-device-api.azurewebsites.net`), directly, with no intermediate CNAME |
-| TXT | `asuid.enroll.tempo` | the `customDomainVerificationId` output |
+| CNAME | `enroll.tempo` | `<prefix>-device-api.azurewebsites.net` (`tempo-westeurope-device-api.azurewebsites.net`), directly, with no intermediate CNAME |
+| TXT | `asuid.enroll.tempo` | the subscription's custom domain verification ID |
+
+Both values are known before any deployment: the host name comes from the fixed
+prefix, and the verification ID belongs to the subscription, not the app, so a
+rebuild in this subscription keeps the existing records. In a new subscription the
+first deployment creates the site, then fails at the binding: read
+`properties.customDomainVerificationId` of the new device-api site (read-only
+`az resource show`), add the TXT record, and retry the run while its commit is
+still current main. Later deployments also give it as the `customDomainVerificationId`
+output.
 
 If the zone gets a CAA record, it must allow `digicert.com`. The deployment binds
 the name, issues the certificate, then serves it over SNI; the package deployment

@@ -65,7 +65,7 @@ done
 # free managed certificate. Binding first, then the certificate, then the SNI binding.
 jq -e '.variables.enrollHostName == "enroll.tempo.tinyrobotcompany.io"' "$template" >/dev/null || fail 'enroll host name is not enroll.tempo.tinyrobotcompany.io'
 check 'main passes the enroll host name to the apps' '.properties.parameters.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]"' "$functions"
-jq -e '.outputs.enrollmentUrl.value == "[format('"'"'https://{0}/v1/device'"'"', variables('"'"'enrollHostName'"'"'))]" and .outputs.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]"' "$template" >/dev/null || fail 'enrollmentUrl and enrollHostName outputs do not use the custom name'
+jq -e '.outputs.enrollmentUrl.value == "[format('"'"'https://{0}/v1/device'"'"', variables('"'"'enrollHostName'"'"'))]" and .outputs.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]" and .outputs.enrollCertificateIssued.value == "[parameters('"'"'enrollCertificateIssued'"'"')]"' "$template" >/dev/null || fail 'enrollmentUrl and enrollHostName outputs do not use the custom name'
 # A redeployment must never take TLS off the name: once the certificate exists
 # (enrollCertificateIssued), the template only re-applies SNI with its current thumbprint.
 jq -e '.parameters.enrollCertificateIssued == {"type": "bool", "defaultValue": false, "metadata": .parameters.enrollCertificateIssued.metadata}' "$template" >/dev/null || fail 'enrollCertificateIssued is not a bool defaulting to false'
