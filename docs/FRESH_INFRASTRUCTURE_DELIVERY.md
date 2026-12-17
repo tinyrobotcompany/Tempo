@@ -111,6 +111,45 @@ A subsequent reviewed Bicep change sets the exact 64-character image digest,
 which deploys the API, worker and jobs with that immutable image. Both stages use
 the same Azure environment. No placeholder or public sample image is deployed.
 
+## Enrollment name (`enroll.tempo.tinyrobotcompany.io`)
+
+Devices enroll on a stable custom name served by the .NET device API with the
+free App Service managed certificate (design 2.5, cutover C2). Before the first
+deployment of a fresh environment, add these records in Spaceship; Azure refuses
+the binding without them:
+
+| Type | Host | Value |
+|---|---|---|
+| CNAME | `enroll.tempo` | `<prefix>-device-api.azurewebsites.net` (`tempo-westeurope-device-api.azurewebsites.net`), directly, with no intermediate CNAME |
+| TXT | `asuid.enroll.tempo` | the subscription's custom domain verification ID |
+
+Both values are known before any deployment: the host name comes from the fixed
+prefix, and the verification ID belongs to the subscription, not the app, so a
+rebuild in this subscription keeps the existing records. In a new subscription the
+first deployment creates the site, then fails at the binding: read
+`properties.customDomainVerificationId` of the new device-api site (read-only
+`az resource show`), add the TXT record, and retry the run while its commit is
+still current main. Later deployments also give it as the `customDomainVerificationId`
+output.
+
+If the zone gets a CAA record, it must allow `digicert.com`. The deployment binds
+the name, issues the certificate, then serves it over SNI; the package deployment
+then fails unless `https://enroll.tempo.tinyrobotcompany.io/health` answers over a
+chain curl trusts.
+
+`enrollDomain` in main.bicep controls the name:
+
+- `issue` binds the name without TLS, issues the certificate, then enables SNI.
+  Every deployment in this mode re-binds without TLS first and warns about it.
+- `serve` only re-applies SNI with the certificate's current thumbprint (managed
+  certificates renew themselves), so a failed or cancelled run never leaves
+  devices on the default certificate. Set it by a reviewed PR as soon as the
+  first `issue` deployment succeeds.
+- `off` leaves the name alone: to roll back, merge `off`, then remove the binding.
+
+A fresh environment starts again with `issue`. `enrollmentUrl` stays on the
+Container Apps API until cutover C5b; firmware never takes the enroll name from it.
+
 ## Operator environments (one-time setup)
 
 The factory registration, CA account bootstrap and registry restore workflows call

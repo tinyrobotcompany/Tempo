@@ -33,6 +33,11 @@ var concerns = ['network', 'data', 'security', 'ops', 'compute']
 var hostIds = { api: 'tempo-device-api', worker: 'tempo-worker' }
 // The Functions host keeps its keys under the lowercase site name (functions.bicep names the sites).
 var siteNames = { api: toLower('${prefix}-device-api'), worker: toLower('${prefix}-worker') }
+// Design 2.5: the stable enrollment name, a CNAME to the device API (Simon keeps it in Spaceship).
+var enrollHostName = 'enroll.tempo.tinyrobotcompany.io'
+@description('Enroll name (design 2.5): issue until its certificate exists, then serve, so a deployment never re-binds it without TLS; off to roll back.')
+@allowed(['off', 'issue', 'serve'])
+param enrollDomain string = 'issue'
 // Groups and GitHub federation are established once by bootstrap.bicep.
 resource groups 'Microsoft.Resources/resourceGroups@2024-03-01' existing = [for concern in concerns: {
   name: 'rg-${project}-${location}-${concern}'
@@ -115,6 +120,8 @@ module compute 'compute.bicep' = if (deployCompute) {
   dependsOn: [endpoints]
 }
 output enrollmentUrl string = deployCompute ? 'https://${compute!.outputs.hostname}/v1/device' : ''
+output enrollHostName string = enrollHostName
+output enrollDomain string = enrollDomain
 output keyVaultName string = security.outputs.vaultName
 output factoryJob string = deployCompute ? compute!.outputs.factoryJob : ''
 output computeResourceGroup string = groups[4].name
@@ -146,6 +153,8 @@ module functions 'functions.bicep' = {
     factoryPrincipal: security.outputs.factoryPrincipal
     bootstrapPrincipal: security.outputs.bootstrapPrincipal
     restorePrincipal: security.outputs.restorePrincipal
+    enrollHostName: enrollHostName
+    enrollDomain: enrollDomain
   }
   // Host storage and the vault are reached only through their private endpoints.
   dependsOn: [endpoints]
