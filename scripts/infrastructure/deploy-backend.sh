@@ -18,11 +18,13 @@ group=$(value functionsResourceGroup)
 api=$(value deviceApiName)
 worker=$(value workerAppName)
 enroll=$(value enrollHostName)
+domain=$(value enrollDomain)
 [[ "$run_id" =~ ^[0-9]+$ && "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid backendBuildRunId or backendPackageSha256' >&2; exit 1; }
 for name in "$group" "$api" "$worker"; do
   [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$ ]] || { echo 'Invalid Functions app output' >&2; exit 1; }
 done
 [[ "$enroll" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo 'Invalid enroll host name' >&2; exit 1; }
+[[ "$domain" =~ ^(off|issue|serve)$ ]] || { echo 'Invalid enrollDomain' >&2; exit 1; }
 
 package=build-host/backend-package
 rm -rf "$package"
@@ -53,8 +55,10 @@ status=$(curl -sS --max-time 30 -X POST -H 'Content-Type: application/json' --da
 [[ "$status" == 400 && $(cat "$package/device.body") == '{"error":"invalid_fields"}' ]] || { echo 'Device route smoke check failed' >&2; exit 1; }
 grep -qi '^cache-control: no-store' "$package/device.headers" || { echo 'Device route lost Cache-Control: no-store' >&2; exit 1; }
 # Cutover C2: the enroll name serves the API over a certificate chain curl trusts.
-[[ $(curl -fsS --max-time 30 --retry 5 --retry-all-errors "https://$enroll/health") == '{"status":"ok"}' ]] || { echo 'Enroll name health check failed' >&2; exit 1; }
-if [[ $(value enrollCertificateIssued) != true ]]; then
-  echo '::warning::Set enrollCertificateIssued to true in main.bicep now the enroll certificate exists: until then each deployment re-binds the name without TLS first.'
+if [[ "$domain" != off ]]; then
+  [[ $(curl -fsS --max-time 30 --retry 5 --retry-all-errors "https://$enroll/health") == '{"status":"ok"}' ]] || { echo 'Enroll name health check failed' >&2; exit 1; }
+fi
+if [[ "$domain" == issue ]]; then
+  echo '::warning::Set enrollDomain to serve in main.bicep now the enroll certificate exists: until then each deployment re-binds the name without TLS first.'
 fi
 echo "Deployed backend package $run_id to $api and $worker; smoke checks passed."

@@ -20,8 +20,9 @@ param bootstrapPrincipal string
 param restorePrincipal string
 @description('Custom name devices enroll on (design 2.5). Its CNAME and asuid TXT must exist before deployment.')
 param enrollHostName string
-@description('False until the enroll certificate exists; then true, so deployments never drop its TLS binding.')
-param enrollCertificateIssued bool
+@description('issue: bind the enroll name and issue its certificate; serve: only re-apply SNI; off: leave it alone.')
+@allowed(['off', 'issue', 'serve'])
+param enrollDomain string
 
 // Every per-app difference, literal so the template guard can read it. `runtime` is
 // the identity the app runs as and reaches its host storage and package with.
@@ -118,17 +119,18 @@ resource operatorRead 'Microsoft.Authorization/roleAssignments@2022-04-01' = [fo
   properties: { principalId: principal, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7') }
 }]
 // Design 2.5: bind the enroll name, issue the free managed certificate for it, then serve it
-// over SNI. The binding without TLS and the issue run only until the certificate exists: a
-// later deployment only re-applies SNI with the certificate's current (auto-renewed) thumbprint,
+// over SNI. The binding without TLS and the issue run only in mode issue: in mode serve a
+// deployment only re-applies SNI with the certificate's current (auto-renewed) thumbprint,
 // so a failed or cancelled run never leaves devices on the default certificate. The site
 // writes go first: App Service rejects overlapping writes to one site (409).
-resource enrollBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if (!enrollCertificateIssued) {
+// Mode off (rollback) touches nothing, so the binding can be removed by hand.
+resource enrollBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if (enrollDomain == 'issue') {
   parent: sites[0]
   name: enrollHostName
   properties: { siteName: sites[0].name, hostNameType: 'Verified', sslState: 'Disabled' }
   dependsOn: [settings, ftp, scm]
 }
-resource enrollCertificate 'Microsoft.Web/certificates@2024-04-01' = if (!enrollCertificateIssued) {
+resource enrollCertificate 'Microsoft.Web/certificates@2024-04-01' = if (enrollDomain == 'issue') {
   name: enrollHostName
   location: location
   properties: { serverFarmId: plans[0].id, canonicalName: enrollHostName }
@@ -137,7 +139,7 @@ resource enrollCertificate 'Microsoft.Web/certificates@2024-04-01' = if (!enroll
 resource issuedCertificate 'Microsoft.Web/certificates@2024-04-01' existing = {
   name: enrollHostName
 }
-module enrollSni 'enroll-binding.bicep' = {
+module enrollSni 'enroll-binding.bicep' = if (enrollDomain != 'off') {
   name: '${prefix}-enroll-sni'
   params: { siteName: sites[0].name, hostName: enrollHostName, thumbprint: issuedCertificate.properties.thumbprint }
   dependsOn: [enrollCertificate, settings, ftp, scm]

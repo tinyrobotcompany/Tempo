@@ -137,12 +137,18 @@ the name, issues the certificate, then serves it over SNI; the package deploymen
 then fails unless `https://enroll.tempo.tinyrobotcompany.io/health` answers over a
 chain curl trusts.
 
-Binding the name without TLS and issuing the certificate happen only while
-`enrollCertificateIssued` in main.bicep is `false`. Once that first deployment
-has issued the certificate, a reviewed PR sets it to `true`: every later
-deployment only re-applies SNI with the certificate's current thumbprint (managed
-certificates renew themselves), so a failed or cancelled run never leaves devices
-on the default certificate. A fresh environment starts again with `false`.
+`enrollDomain` in main.bicep controls the name:
+
+- `issue` binds the name without TLS, issues the certificate, then enables SNI.
+  Every deployment in this mode re-binds without TLS first and warns about it.
+- `serve` only re-applies SNI with the certificate's current thumbprint (managed
+  certificates renew themselves), so a failed or cancelled run never leaves
+  devices on the default certificate. Set it by a reviewed PR as soon as the
+  first `issue` deployment succeeds.
+- `off` leaves the name alone: to roll back, merge `off`, then remove the binding.
+
+A fresh environment starts again with `issue`. `enrollmentUrl` stays on the
+Container Apps API until cutover C5b; firmware never takes the enroll name from it.
 
 ## Operator environments (one-time setup)
 

@@ -57,8 +57,8 @@ export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" RELEASE="$tmp/release" AZURE_SUB
 export HEALTH_OK='{"status":"ok"}' DEVICE_OK='{"error":"invalid_fields"}'
 outputs="$tmp/outputs.json"
 write_outputs() {
-  jq -n --arg run "${1-4242}" --arg sha "${2-$good}" --arg api "${3-func-tempo-api}" --arg enroll "${4-enroll.example.test}" --argjson issued "${5-true}" \
-    '{enrollHostName:{value:$enroll},enrollCertificateIssued:{value:$issued},backendBuildRunId:{value:$run},backendPackageSha256:{value:$sha},functionsResourceGroup:{value:"rg-tempo-functions"},deviceApiName:{value:$api},workerAppName:{value:"func-tempo-worker"}}' > "$outputs"
+  jq -n --arg run "${1-4242}" --arg sha "${2-$good}" --arg api "${3-func-tempo-api}" --arg enroll "${4-enroll.example.test}" --arg domain "${5-serve}" \
+    '{enrollHostName:{value:$enroll},enrollDomain:{value:$domain},backendBuildRunId:{value:$run},backendPackageSha256:{value:$sha},functionsResourceGroup:{value:"rg-tempo-functions"},deviceApiName:{value:$api},workerAppName:{value:"func-tempo-worker"}}' > "$outputs"
 }
 run() { (cd "$tmp/repo" && bash scripts/infrastructure/deploy-backend.sh "$outputs"); }
 deployed() { cat "$CALLS" 2>/dev/null | grep -c 'deployment source config-zip' || true; }
@@ -71,11 +71,17 @@ grep -q -- '-n func-tempo-worker --src build-host/backend-package/worker.zip' "$
 grep -q 'Deployed backend package 4242' "$tmp/out"
 # Cutover C2: the custom name answers over a chain curl trusts, never with certificate checks off.
 grep -q 'curl .*https://enroll.example.test/health' "$CALLS"
-if grep -q 'enrollCertificateIssued' "$tmp/out"; then echo 'Warned although the certificate is issued' >&2; exit 1; fi
-# Until the flag is flipped every deployment re-binds without TLS first, so the run says so.
-write_outputs 4242 "$good" func-tempo-api enroll.example.test false
+if grep -q 'enrollDomain' "$tmp/out"; then echo 'Warned although the certificate is issued' >&2; exit 1; fi
+# While issuing, every deployment re-binds without TLS first, so the run says so.
+write_outputs 4242 "$good" func-tempo-api enroll.example.test issue
 run > "$tmp/out"
-grep -q '^::warning::.*enrollCertificateIssued' "$tmp/out"
+grep -q '^::warning::.*enrollDomain' "$tmp/out"
+grep -q 'curl .*https://enroll.example.test/health' "$CALLS"
+# Off (rollback): the name is not served, so it is not checked.
+rm -f "$CALLS"
+write_outputs 4242 "$good" func-tempo-api enroll.example.test off
+run > "$tmp/out"
+if grep -q 'enroll.example.test' "$CALLS"; then echo 'Checked the enroll name while off' >&2; exit 1; fi
 write_outputs
 
 rm -f "$CALLS"
@@ -83,7 +89,7 @@ write_outputs '' ''
 grep -q 'No backend package is promoted' <<< "$(run)"
 [[ ! -e "$CALLS" ]] || { echo 'Called out with no package promoted' >&2; exit 1; }
 
-for scenario in bad-run bad-sha bad-name bad-enroll sums-mismatch tampered-zip extra-asset health enroll-health device-status device-body device-cache api-has-operator worker-missing-timer; do
+for scenario in bad-run bad-sha bad-name bad-enroll bad-domain sums-mismatch tampered-zip extra-asset health enroll-health device-status device-body device-cache api-has-operator worker-missing-timer; do
   rm -f "$CALLS"
   rm -rf "$tmp/release" && mkdir -p "$tmp/release"
   printf 'api' > "$tmp/release/device-api.zip"
@@ -95,6 +101,7 @@ for scenario in bad-run bad-sha bad-name bad-enroll sums-mismatch tampered-zip e
     bad-sha) write_outputs 4242 'abc' ;;
     bad-name) write_outputs 4242 "$good" 'func tempo' ;;
     bad-enroll) write_outputs 4242 "$good" func-tempo-api 'enroll.example.test/x' ;;
+    bad-domain) write_outputs 4242 "$good" func-tempo-api enroll.example.test on ;;
     sums-mismatch) write_outputs 4242 "$(printf '%064d' 0)" ;;
     tampered-zip) printf 'other' > "$tmp/release/worker.zip" ;;
     extra-asset)
