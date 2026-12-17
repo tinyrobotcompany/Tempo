@@ -40,6 +40,19 @@ Assets: `tempo.bin`, signed manifest and detached signature, checksums, dependen
 
 GitHub-hosted assets require no separate domain or web hosting. Devices use public downloads and contain no GitHub PAT. There is no fleet telemetry or instant server push; publication does not mean every offline device has installed it. GitHub availability affects update discovery, not normal Tempo operation.
 
+## Lockdown and OTA qualification gate
+
+Published releases install only on locked boards (`ab-8mb-secure-v1`, `station_update.h`), and the firmware fetches updates only from this repository's GitHub releases. An unlocked board therefore cannot exercise a real OTA update, and no test channel is added for it: that would be new firmware to qualify. The prototype is the first board to run OTA, after its lockdown.
+
+The lockdown keeps flash encryption in Development mode and leaves `DIS_DOWNLOAD_MANUAL_ENCRYPT` unburned ([FACTORY_RUNBOOK.md](FACTORY_RUNBOOK.md#usb-console-and-flashing-after-step-7)), so a locked board can still be re-flashed over USB with images signed by the Secure Boot key, bootloader and partition table included. That USB path is the recovery route if OTA fails, but it has not been confirmed on hardware yet. Hence, in order, on the prototype:
+
+1. Lock it down with [FACTORY_RUNBOOK.md](FACTORY_RUNBOOK.md). Its check after step 7 must show USB download mode still works.
+2. **Prove the USB recovery path before any OTA test**: flash the same signed build again over USB (`esptool write-flash --encrypt`, as in RELEASING.md) and confirm it boots with its settings and identity intact. If this fails, stop: do not run OTA tests and do not lock another board.
+3. Run the checklist below, steps 3 to 8, with two successive published releases.
+4. Record both results in `docs/commissioning/` (date, versions, outcome per step). Until then OTA is not production-qualified and no other board is locked.
+
+Keep the Secure Boot signing key and the OTA signing key backed up throughout: without the Secure Boot key a locked board can be neither updated nor recovered.
+
 ## Acceptance and activation checklist
 
 1. Run host suites and build the signed bootstrap with `scripts/secure-build.mjs build` (see RELEASING.md).
