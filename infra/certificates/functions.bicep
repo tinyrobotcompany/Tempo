@@ -130,13 +130,16 @@ resource enrollBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if (e
   properties: { siteName: sites[0].name, hostNameType: 'Verified', sslState: 'Disabled' }
   dependsOn: [settings, ftp, scm]
 }
-resource enrollCertificate 'Microsoft.Web/certificates@2024-04-01' = if (enrollDomain == 'issue') {
+// Flex scopes certificates to the site: Microsoft.Web/certificates is refused for its host names.
+resource enrollCertificate 'Microsoft.Web/sites/certificates@2024-11-01' = if (enrollDomain == 'issue') {
+  parent: sites[0]
   name: enrollHostName
   location: location
   properties: { serverFarmId: plans[0].id, canonicalName: enrollHostName }
   dependsOn: [enrollBinding]
 }
-resource issuedCertificate 'Microsoft.Web/certificates@2024-04-01' existing = {
+resource issuedCertificate 'Microsoft.Web/sites/certificates@2024-11-01' existing = {
+  parent: sites[0]
   name: enrollHostName
 }
 module enrollSni 'enroll-binding.bicep' = if (enrollDomain != 'off') {

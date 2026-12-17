@@ -452,6 +452,10 @@ Flex app in the subscription would share it.
   Flex. The Flex page says managed certificates are supported. C2 (section 7)
   creates the certificate as the first live check, before any device depends
   on it.
+- **Resolved 2026-12-17 (C2 deployment).** Flex scopes certificates to the site:
+  Azure refused `Microsoft.Web/certificates` for the enroll name ("site scoped
+  certificate feature enabled. Use Microsoft.Web\sites\certificates"), so the
+  managed certificate is a `Microsoft.Web/sites/certificates` child of device-api.
 
 Steps:
 
@@ -460,7 +464,7 @@ Steps:
    `customDomainVerificationId` (a Bicep output). If the zone has a CAA record,
    it must allow `digicert.com`.
 2. Bicep adds `Microsoft.Web/sites/hostNameBindings`, then
-   `Microsoft.Web/certificates` with `canonicalName` (the managed certificate),
+   `Microsoft.Web/sites/certificates` (site-scoped on Flex) with `canonicalName` (the managed certificate),
    then the SNI binding.
 3. The firmware build sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device`.
    This is a build value only; no firmware code changes. ESP-IDF's
