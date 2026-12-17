@@ -113,6 +113,23 @@ public sealed class OperatorTokensTests
         Assert.False(DataPlaneToken.Matches("not a token", "https://storage.azure.com", "tenant", "factory"));
     }
 
+    // Azure issues Key Vault tokens with Key Vault's application ID as the audience, not its URL
+    // (az account get-access-token --resource https://vault.azure.net, 2026-12-17): the CA bootstrap
+    // relay failed with token_mismatch on exactly such a token.
+    [Theory]
+    [InlineData("cfa8b339-82a2-471a-a3c9-0fc0be7a4093", "https://vault.azure.net", true)]
+    [InlineData("https://vault.azure.net", "https://vault.azure.net", true)]
+    [InlineData("https://vault.azure.net/", "https://vault.azure.net", true)]
+    [InlineData("cfa8b339-82a2-471a-a3c9-0fc0be7a4093", "https://storage.azure.com", false)]
+    [InlineData("e406a681-f3d4-42a8-90b6-c2b029497af1", "https://vault.azure.net", false)]
+    [InlineData("00000000-0000-0000-0000-000000000000", "https://vault.azure.net", false)]
+    public void The_data_plane_prefilter_accepts_each_resource_s_issued_audience_only(string audience, string resource, bool matches)
+    {
+        var token = Unsigned(new JsonObject { ["aud"] = audience, ["tid"] = "tenant", ["oid"] = "bootstrap", ["exp"] = Now + 600 });
+
+        Assert.Equal(matches, DataPlaneToken.Matches(token, resource, "tenant", "bootstrap"));
+    }
+
     [Fact]
     public async Task The_callers_token_is_used_as_is_for_this_request()
     {
