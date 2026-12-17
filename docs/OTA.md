@@ -48,7 +48,8 @@ The lockdown keeps flash encryption in Development mode and leaves `DIS_DOWNLOAD
 
 1. Lock it down with [FACTORY_RUNBOOK.md](FACTORY_RUNBOOK.md). Its check after step 7 must show USB download mode still works.
 2. **Prove the USB recovery path before any OTA test**: flash the same signed build again over USB (`esptool write-flash --encrypt`, as in RELEASING.md) and confirm it boots with its settings and identity intact. If this fails, stop: do not run OTA tests and do not lock another board.
-3. Run the checklist below, steps 3 to 8, with two successive published releases.
+   Anti-rollback is on (`CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK`): once an image with a higher `CONFIG_BOOTLOADER_APP_SECURE_VERSION` has booted, the eFuse refuses every lower one. A recovery image must carry at least the board's current secure version, so recover with the newest signed release, not the original bootstrap, and record the eFuse secure version with each result.
+3. Run the checklist below with two successive published releases: steps 3, 4, 6 and 7 on the board, and from step 5 only what the board can produce (Wi-Fi lost during a download). Releases are signed and immutable, so the crafted faults in step 5 (bad signature or hash, wrong target or layout, truncation, foreign redirects, NVS save errors) are covered by the host tests in `tests/test_update_service.c` and `tests/test_update_policy.c`, not on hardware.
 4. Record both results in `docs/commissioning/` (date, versions, outcome per step). Until then OTA is not production-qualified and no other board is locked.
 
 Keep the Secure Boot signing key and the OTA signing key backed up throughout: without the Secure Boot key a locked board can be neither updated nor recovered.
