@@ -138,6 +138,7 @@ burn eFuses during an ordinary update.
   | `certificate_expiring_soon` | hourly: at least one enabled device's certificate expires within 14 days (log only a count) |
   | `certificate_expiry_check_failed` | the hourly expiry check itself fails |
   | `ca_rate_limited` | the CA returns ACME `urn:ietf:params:acme:error:rateLimited` |
+  | `registry_backup_failed` | the daily device registry backup fails (missing settings included) |
 
   **Alert rules.** There are four, grouped by what the owner must do. Each is
   evaluated every 15 minutes and fires when any of its events reaches its own
@@ -148,7 +149,7 @@ burn eFuses during an ordinary update.
   | `worker-failing` | `worker_cycle_failed` 1 or more in 30 minutes | 1 | Restore worker access to storage, Key Vault or DNS credentials |
   | `certificates-at-risk` | `certificate_expiring_soon`, `certificate_expiry_check_failed` or `ca_rate_limited`, 1 or more in 2 hours | 1 | Find why renewal is stuck, or stop the requests that hit CA limits |
   | `device-requests-failing` | `device_job_invalid` 1 or more, or `device_job_failed` 3 or more, in 1 hour | 2 | Investigate failing or invalid device jobs |
-  | `housekeeping` | `nonce_cleanup_failed` or `nonce_cleanup_budget_reached`, 1 or more in 30 minutes | 2 | Clear the nonce backlog or restore cleanup |
+  | `housekeeping` | `nonce_cleanup_failed`, `nonce_cleanup_budget_reached` or `registry_backup_failed`, 1 or more in 30 minutes | 2 | Clear the nonce backlog or restore cleanup; restore the registry backup |
 
   The current Python service emits the first five. `certificate_expiring_soon`,
   `certificate_expiry_check_failed` and `ca_rate_limited` are for the

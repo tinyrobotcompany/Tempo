@@ -33,7 +33,7 @@ expected='[
   {"name":"worker-failing","severity":1,"window":"PT30M","every":"PT15M","events":[{"name":"worker_cycle_failed","minimum":1}]},
   {"name":"certificates-at-risk","severity":1,"window":"PT2H","every":"PT15M","events":[{"name":"certificate_expiring_soon","minimum":1},{"name":"certificate_expiry_check_failed","minimum":1},{"name":"ca_rate_limited","minimum":1}]},
   {"name":"device-requests-failing","severity":2,"window":"PT1H","every":"PT15M","events":[{"name":"device_job_invalid","minimum":1},{"name":"device_job_failed","minimum":3}]},
-  {"name":"housekeeping","severity":2,"window":"PT30M","every":"PT15M","events":[{"name":"nonce_cleanup_failed","minimum":1},{"name":"nonce_cleanup_budget_reached","minimum":1}]}]'
+  {"name":"housekeeping","severity":2,"window":"PT30M","every":"PT15M","events":[{"name":"nonce_cleanup_failed","minimum":1},{"name":"nonce_cleanup_budget_reached","minimum":1},{"name":"registry_backup_failed","minimum":1}]}]'
 jq -e --argjson want "$expected" '[.template.variables.alerts[] | {name, severity, window, every, events}] == $want' <<<"$ops" >/dev/null \
   || fail 'alert rules, events, thresholds or windows differ from the reviewed contract'
 # Each rule description names every event it covers.

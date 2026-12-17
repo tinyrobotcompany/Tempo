@@ -49,8 +49,8 @@ var alerts = [
     events: [{ name: 'device_job_invalid', minimum: 1 }, { name: 'device_job_failed', minimum: 3 }]
     text: 'Device certificate/DNS requests are failing. Events: device_job_invalid (1 or more) or device_job_failed (3 or more), in 1 hour.' }
   { name: 'housekeeping', severity: 2, window: 'PT30M', every: 'PT15M'
-    events: [{ name: 'nonce_cleanup_failed', minimum: 1 }, { name: 'nonce_cleanup_budget_reached', minimum: 1 }]
-    text: 'Replay-nonce housekeeping is failing or backlogged; API admission may be denied. Events: nonce_cleanup_failed, nonce_cleanup_budget_reached (any, 1 or more in 30 minutes).' }
+    events: [{ name: 'nonce_cleanup_failed', minimum: 1 }, { name: 'nonce_cleanup_budget_reached', minimum: 1 }, { name: 'registry_backup_failed', minimum: 1 }]
+    text: 'Housekeeping is failing: replay-nonce cleanup failing or backlogged (API admission may be denied), or the daily device registry backup failed. Events: nonce_cleanup_failed, nonce_cleanup_budget_reached, registry_backup_failed (any, 1 or more in 30 minutes).' }
 ]
 resource rules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for alert in alerts: {
   name: '${prefix}-${alert.name}'
