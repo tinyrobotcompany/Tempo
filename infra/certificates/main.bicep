@@ -37,7 +37,7 @@ var siteNames = { api: toLower('${prefix}-device-api'), worker: toLower('${prefi
 var enrollHostName = 'enroll.tempo.tinyrobotcompany.io'
 @description('Enroll name (design 2.5): issue until its certificate exists, then serve, so a deployment never re-binds it without TLS; off to roll back.')
 @allowed(['off', 'issue', 'serve'])
-param enrollDomain string = 'issue'
+param enrollDomain string = 'serve'
 // Groups and GitHub federation are established once by bootstrap.bicep.
 resource groups 'Microsoft.Resources/resourceGroups@2024-03-01' existing = [for concern in concerns: {
   name: 'rg-${project}-${location}-${concern}'
