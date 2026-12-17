@@ -126,10 +126,14 @@ the binding without them:
 If the zone gets a CAA record, it must allow `digicert.com`. The deployment binds
 the name, issues the certificate, then serves it over SNI; the package deployment
 then fails unless `https://enroll.tempo.tinyrobotcompany.io/health` answers over a
-chain curl trusts. Each infrastructure deployment rewrites the binding before the
-certificate step re-applies SNI, so the name can serve the default certificate for
-a short moment while it runs. Devices retry enrollment, so deploy outside a
-planned enrollment session.
+chain curl trusts.
+
+Binding the name without TLS and issuing the certificate happen only while
+`enrollCertificateIssued` in main.bicep is `false`. Once that first deployment
+has issued the certificate, a reviewed PR sets it to `true`: every later
+deployment only re-applies SNI with the certificate's current thumbprint (managed
+certificates renew themselves), so a failed or cancelled run never leaves devices
+on the default certificate. A fresh environment starts again with `false`.
 
 ## Operator environments (one-time setup)
 

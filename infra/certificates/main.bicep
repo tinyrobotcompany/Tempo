@@ -35,6 +35,8 @@ var hostIds = { api: 'tempo-device-api', worker: 'tempo-worker' }
 var siteNames = { api: toLower('${prefix}-device-api'), worker: toLower('${prefix}-worker') }
 // Design 2.5: the stable enrollment name, a CNAME to the device API (Simon keeps it in Spaceship).
 var enrollHostName = 'enroll.tempo.tinyrobotcompany.io'
+@description('Set to true once the first deployment has issued the enroll certificate (design 2.5).')
+param enrollCertificateIssued bool = false
 // Groups and GitHub federation are established once by bootstrap.bicep.
 resource groups 'Microsoft.Resources/resourceGroups@2024-03-01' existing = [for concern in concerns: {
   name: 'rg-${project}-${location}-${concern}'
@@ -150,6 +152,7 @@ module functions 'functions.bicep' = {
     bootstrapPrincipal: security.outputs.bootstrapPrincipal
     restorePrincipal: security.outputs.restorePrincipal
     enrollHostName: enrollHostName
+    enrollCertificateIssued: enrollCertificateIssued
   }
   // Host storage and the vault are reached only through their private endpoints.
   dependsOn: [endpoints]
