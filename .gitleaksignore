@@ -13,3 +13,7 @@ bc3174d881be0aec042307b59bdb26338954fab7:backend/tests/contract/v1/identity-vect
 # Two openssl-generated test public keys (SubjectPublicKeyInfo) in the registry backup
 # format fixture; their private halves were discarded. Public keys, not credentials.
 41bc3470537df36fe689845929db400aee9e8306:backend/tests/Tempo.Certificates.Application.Tests/Fixtures/registry-backup-v1.json:generic-api-key:1
+# Key Vault's public first-party application ID (cfa8b339-82a2-471a-a3c9-0fc0be7a4093),
+# the same in every Azure tenant and documented by Microsoft; the audience Azure puts
+# in Key Vault tokens, not a credential.
+58d02c86994361fba4cdcd07725b949717186fa3:backend/src/Tempo.Certificates.Infrastructure/OperatorTokens.cs:generic-api-key:133
