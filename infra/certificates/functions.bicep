@@ -18,6 +18,8 @@ param acmeEnvironment string
 param factoryPrincipal string
 param bootstrapPrincipal string
 param restorePrincipal string
+@description('Custom name devices enroll on (design 2.5). Its CNAME and asuid TXT must exist before deployment.')
+param enrollHostName string
 
 // Every per-app difference, literal so the template guard can read it. `runtime` is
 // the identity the app runs as and reaches its host storage and package with.
@@ -113,6 +115,22 @@ resource operatorRead 'Microsoft.Authorization/roleAssignments@2022-04-01' = [fo
   scope: sites[1]
   properties: { principalId: principal, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7') }
 }]
+// Design 2.5: bind the enroll name, issue the free managed certificate for it, then serve it over SNI.
+resource enrollBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = {
+  parent: sites[0]
+  name: enrollHostName
+  properties: { siteName: sites[0].name, hostNameType: 'Verified', sslState: 'Disabled' }
+}
+resource enrollCertificate 'Microsoft.Web/certificates@2024-04-01' = {
+  name: enrollHostName
+  location: location
+  properties: { serverFarmId: plans[0].id, canonicalName: enrollHostName }
+  dependsOn: [enrollBinding]
+}
+module enrollSni 'enroll-binding.bicep' = {
+  name: '${prefix}-enroll-sni'
+  params: { siteName: sites[0].name, hostName: enrollHostName, thumbprint: enrollCertificate.properties.thumbprint }
+}
 output deviceApiName string = sites[0].name
 output workerAppName string = sites[1].name
 output deviceApiHostName string = sites[0].properties.defaultHostName

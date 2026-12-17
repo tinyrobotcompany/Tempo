@@ -111,6 +111,26 @@ A subsequent reviewed Bicep change sets the exact 64-character image digest,
 which deploys the API, worker and jobs with that immutable image. Both stages use
 the same Azure environment. No placeholder or public sample image is deployed.
 
+## Enrollment name (`enroll.tempo.tinyrobotcompany.io`)
+
+Devices enroll on a stable custom name served by the .NET device API with the
+free App Service managed certificate (design 2.5, cutover C2). Before the first
+deployment of a fresh environment, add these records in Spaceship; Azure refuses
+the binding without them:
+
+| Type | Host | Value |
+|---|---|---|
+| CNAME | `enroll.tempo` | the `deviceApiHostName` output (`<prefix>-device-api.azurewebsites.net`), directly, with no intermediate CNAME |
+| TXT | `asuid.enroll.tempo` | the `customDomainVerificationId` output |
+
+If the zone gets a CAA record, it must allow `digicert.com`. The deployment binds
+the name, issues the certificate, then serves it over SNI; the package deployment
+then fails unless `https://enroll.tempo.tinyrobotcompany.io/health` answers over a
+chain curl trusts. Each infrastructure deployment rewrites the binding before the
+certificate step re-applies SNI, so the name can serve the default certificate for
+a short moment while it runs. Devices retry enrollment, so deploy outside a
+planned enrollment session.
+
 ## Operator environments (one-time setup)
 
 The factory registration, CA account bootstrap and registry restore workflows call

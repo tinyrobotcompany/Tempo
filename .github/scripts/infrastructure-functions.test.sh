@@ -61,6 +61,18 @@ for needle in "'AzureWebJobsStorage__credential', 'managedidentity'" \
   "variables('deviceApiSettings')"; do
   grep -Fq "$needle" <<<"$settings" || fail "app settings lack: $needle"
 done
+# Design 2.5 / cutover C2: devices reach the device API on a stable custom name with the
+# free managed certificate. Binding first, then the certificate, then the SNI binding.
+jq -e '.variables.enrollHostName == "enroll.tempo.tinyrobotcompany.io"' "$template" >/dev/null || fail 'enroll host name is not enroll.tempo.tinyrobotcompany.io'
+check 'main passes the enroll host name to the apps' '.properties.parameters.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]"' "$functions"
+jq -e '.outputs.enrollmentUrl.value == "[format('"'"'https://{0}/v1/device'"'"', variables('"'"'enrollHostName'"'"'))]" and .outputs.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]"' "$template" >/dev/null || fail 'enrollmentUrl and enrollHostName outputs do not use the custom name'
+binding=$(jq -c '[.[] | select(.type == "Microsoft.Web/sites/hostNameBindings")]' <<<"$fn")
+check 'the enroll name is bound to the device API only, before its certificate exists' 'length == 1 and (.[0] | has("copy") | not) and (.[0].name | test("apps.\\)\\[0\\]") and test("parameters\\(.enrollHostName.\\)")) and .[0].properties == {"siteName": .[0].properties.siteName, "hostNameType": "Verified", "sslState": "Disabled"}' "$binding"
+cert=$(jq -c '[.[] | select(.type == "Microsoft.Web/certificates")]' <<<"$fn")
+check 'one free managed certificate for the enroll name, on the device API plan, after the binding' 'length == 1 and .[0].properties == {"serverFarmId": .[0].properties.serverFarmId, "canonicalName": "[parameters('"'"'enrollHostName'"'"')]"} and (.[0].properties.serverFarmId | test("serverfarms.*apps.\\)\\[0\\]")) and (.[0].dependsOn | map(test("hostNameBindings")) | any)' "$cert"
+sni=$(jq -c '[.[] | select(.type == "Microsoft.Resources/deployments")]' <<<"$fn")
+check 'the SNI binding uses the managed certificate thumbprint' 'length == 1 and (.[0].properties.parameters.thumbprint.value | test("reference\\(.*Microsoft.Web/certificates.*\\.thumbprint\\]$")) and .[0].properties.parameters.hostName.value == "[parameters('"'"'enrollHostName'"'"')]" and (.[0].properties.parameters.siteName.value | test("apps.\\)\\[0\\]"))' "$sni"
+check 'the SNI module binds exactly that name with SNI and the thumbprint' '.[0].properties.template.resources | (if type == "object" then [.[]] else . end) | length == 1 and .[0].type == "Microsoft.Web/sites/hostNameBindings" and .[0].properties == {"siteName": "[parameters('"'"'siteName'"'"')]", "hostNameType": "Verified", "sslState": "SniEnabled", "thumbprint": "[parameters('"'"'thumbprint'"'"')]"}' "$sni"
 readers=$(jq -c '[.[] | select(.type == "Microsoft.Authorization/roleAssignments")]' <<<"$fn")
 check 'operators only read the worker site, to confirm its host before sending a token' 'length == 1 and .[0].copy.count == "[length(createArray(parameters(\u0027factoryPrincipal\u0027), parameters(\u0027bootstrapPrincipal\u0027), parameters(\u0027restorePrincipal\u0027)))]" and (.[0].properties.roleDefinitionId | test("acdd72a7-3385-48ef-bd42-f606fba81ae7")) and (.[0].scope | test("variables\\(.apps.\\)\\[1\\]"))' "$readers"
 if grep -Eq "'AzureWebJobsStorage'|FUNCTIONS_WORKER_RUNTIME|FUNCTIONS_EXTENSION_VERSION|AccountKey" <<<"$settings"; then
