@@ -36,7 +36,10 @@ check 'device-api HTTP concurrency 16' '.[0].httpConcurrency == 16' "$apps"
 check 'device-api holds only api; worker holds worker and backup' 'map(.identities) == [["api"], ["worker", "backup"]]' "$apps"
 check 'each app runs as, and reaches host storage with, its own identity' 'map(.runtime) == ["api", "worker"] and all(.[]; .runtime as $r | .identities | index($r) != null)' "$apps"
 check 'no factory, bootstrap or restore identity on a site' '[.[].identities[]] | all(. != "factory" and . != "bootstrap" and . != "restore")' "$apps"
-check 'timers stay disabled until cutover C4' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "true", "AzureWebJobs.DeviceLane.Disabled": "true", "AzureWebJobs.RegistryBackup.Disabled": "true"}' "$functions"
+check 'cutover C4: the .NET timers run' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "false", "AzureWebJobs.DeviceLane.Disabled": "false", "AzureWebJobs.RegistryBackup.Disabled": "false"}' "$functions"
+# Cutover C4: the Python worker scales to zero, so only the .NET timers process jobs (rollback: minReplicas 1).
+compute=$(module compute)
+jq -e '[.properties.template.resources | (if type == "object" then [.[]] else . end)[] | select(.type == "Microsoft.App/containerApps" and (.name | test("worker")))] | length == 1 and .[0].properties.template.scale == {"minReplicas": 0, "maxReplicas": 1}' <<<"$compute" >/dev/null || fail 'the Python worker is not scaled to zero'
 check 'the device API gets no Key Vault or operator setting' '.properties.template.variables.deviceApiSettings == {}' "$functions"
 
 per_app='"[length(variables('"'"'apps'"'"'))]"'

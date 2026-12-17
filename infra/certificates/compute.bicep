@@ -73,7 +73,8 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'ACME_ENVIRONMENT', value: environment }
         ])
       }]
-      scale: { minReplicas: 1, maxReplicas: 1 }
+      // Cutover C4: the .NET worker's timers took over (rollback: minReplicas 1).
+      scale: { minReplicas: 0, maxReplicas: 1 }
     }
   }
 }

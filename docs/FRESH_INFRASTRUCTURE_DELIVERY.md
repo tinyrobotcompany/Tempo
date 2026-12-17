@@ -163,6 +163,10 @@ reviewer and deployments limited to `main`:
 | Certificate CA account bootstrap | `tempo-ca-bootstrap` | client ID of `tempo-westeurope-bootstrap` |
 | Device registry restore | `tempo-restore` | client ID of `tempo-westeurope-restore` |
 
+Each of the three environments also needs the variables `AZURE_SUBSCRIPTION_ID` and
+`AZURE_TENANT_ID` (the same values as in `tempo-infrastructure`): the workflows log in
+with them, and environment variables are not shared between environments.
+
 Each identity federates only with its own environment, and the worker accepts a
 step only with a single-use approval token minted by an approved run of that
 workflow on `main`. A run first confirms that the worker host belongs to this
