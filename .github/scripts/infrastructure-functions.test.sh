@@ -39,6 +39,8 @@ check 'no factory, bootstrap or restore identity on a site' '[.[].identities[]] 
 check 'cutover C4: the .NET timers run' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "false", "AzureWebJobs.DeviceLane.Disabled": "false", "AzureWebJobs.RegistryBackup.Disabled": "false"}' "$functions"
 # Cutover C4: the Python worker scales to zero, so only the .NET timers process jobs (rollback: minReplicas 1).
 compute=$(module compute)
+# Scale the Python worker down only after the .NET timers are deployed, never in parallel.
+jq -e '.dependsOn | index("functions") != null' <<<"$compute" >/dev/null || fail 'the Python worker may scale to zero before the .NET timers are on'
 jq -e '[.properties.template.resources | (if type == "object" then [.[]] else . end)[] | select(.type == "Microsoft.App/containerApps" and (.name | test("worker")))] | length == 1 and .[0].properties.template.scale == {"minReplicas": 0, "maxReplicas": 1}' <<<"$compute" >/dev/null || fail 'the Python worker is not scaled to zero'
 check 'the device API gets no Key Vault or operator setting' '.properties.template.variables.deviceApiSettings == {}' "$functions"
 

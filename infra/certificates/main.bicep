@@ -117,7 +117,8 @@ module compute 'compute.bicep' = if (deployCompute) {
     bootstrapTermsUrl: ''
     bootstrapDnsCredentials: ''
   }
-  dependsOn: [endpoints]
+  // Cutover C4: the Python worker scales to zero only after the .NET timers are deployed.
+  dependsOn: [endpoints, functions]
 }
 output enrollmentUrl string = deployCompute ? 'https://${compute!.outputs.hostname}/v1/device' : ''
 output enrollHostName string = enrollHostName
