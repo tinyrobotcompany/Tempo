@@ -69,7 +69,7 @@ check 'main passes the enroll host name to the apps' '.properties.parameters.enr
 jq -e '.outputs.enrollmentUrl.value == "[if(variables('"'"'deployCompute'"'"'), format('"'"'https://{0}/v1/device'"'"', reference('"'"'compute'"'"').outputs.hostname.value), '"'"''"'"')]" and .outputs.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]" and .outputs.enrollDomain.value == "[parameters('"'"'enrollDomain'"'"')]"' "$template" >/dev/null || fail 'enrollmentUrl must stay on Container Apps until C5b; enrollHostName and enrollDomain outputs missing'
 # One switch: issue (bind, issue, SNI), serve (only re-apply SNI with the existing certificate,
 # so a redeployment never takes TLS off), off (touch nothing: rollback, or no certificate).
-jq -e '.parameters.enrollDomain.type == "string" and .parameters.enrollDomain.allowedValues == ["off", "issue", "serve"] and .parameters.enrollDomain.defaultValue == "issue"' "$template" >/dev/null || fail 'enrollDomain is not off|issue|serve defaulting to issue'
+jq -e '.parameters.enrollDomain.type == "string" and .parameters.enrollDomain.allowedValues == ["off", "issue", "serve"] and .parameters.enrollDomain.defaultValue == "serve"' "$template" >/dev/null || fail 'enrollDomain is not off|issue|serve defaulting to serve (the certificate exists since 2026-12-17)'
 check 'main passes enrollDomain to the apps' '.properties.parameters.enrollDomain.value == "[parameters('"'"'enrollDomain'"'"')]"' "$functions"
 first='[equals(parameters('"'"'enrollDomain'"'"'), '"'"'issue'"'"')]'
 binding=$(jq -c '[.[] | select(.type == "Microsoft.Web/sites/hostNameBindings")]' <<<"$fn")
