@@ -13,7 +13,7 @@ Quantities are for one device. The Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 is al
 - Location comes from iPhone setup/address-map selection; no GPS receiver is installed. The timezone city is not a substitute for precise transport coordinates.
 - Local touch controls and the local-network iPhone browser panel provide control. Home Wi-Fi or an iPhone hotspot supplies connectivity.
 - Network time synchronisation and configured timezone rules handle the clock and daylight saving. No battery-backed RTC is included; after a full power cut, time waits for network synchronisation.
-- Two 8 MiB OTA app slots are already allocated. **OTA download/update delivery is not implemented yet**; the current build uses wired flashing. The slots alone do not constitute working OTA.
+- Two 8 MiB OTA app slots are allocated. Signed OTA delivery is implemented ([OTA.md](OTA.md)) but **not yet qualified on hardware**: published releases install only on locked boards, so OTA is first exercised on the prototype after its lockdown ([the gate](OTA.md#lockdown-and-ota-qualification-gate)).
 
 Firmware configuration and partition layout are in `firmware/sdkconfig.defaults` and `firmware/partitions.csv`. Hardware values above are from the prototype logs; a replacement unit must be checked for compatibility.
 

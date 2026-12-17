@@ -40,6 +40,20 @@ Assets: `tempo.bin`, signed manifest and detached signature, checksums, dependen
 
 GitHub-hosted assets require no separate domain or web hosting. Devices use public downloads and contain no GitHub PAT. There is no fleet telemetry or instant server push; publication does not mean every offline device has installed it. GitHub availability affects update discovery, not normal Tempo operation.
 
+## Lockdown and OTA qualification gate
+
+Published releases install only on locked boards (`ab-8mb-secure-v1`, `station_update.h`), and the firmware fetches updates only from this repository's GitHub releases. An unlocked board therefore cannot exercise a real OTA update, and no test channel is added for it: that would be new firmware to qualify. The prototype is the first board to run OTA, after its lockdown.
+
+The lockdown keeps flash encryption in Development mode and leaves `DIS_DOWNLOAD_MANUAL_ENCRYPT` unburned ([FACTORY_RUNBOOK.md](FACTORY_RUNBOOK.md#usb-console-and-flashing-after-step-7)), so a locked board can still be re-flashed over USB with images signed by the Secure Boot key, bootloader and partition table included. That USB path is the recovery route if OTA fails, but it has not been confirmed on hardware yet. Hence, in order, on the prototype:
+
+1. Lock it down with [FACTORY_RUNBOOK.md](FACTORY_RUNBOOK.md). Its check after step 7 must show USB download mode still works.
+2. **Prove the USB recovery path before any OTA test**: flash the same signed build again over USB (`esptool write-flash --encrypt`, as in RELEASING.md) and confirm it boots with its settings and identity intact. If this fails, stop: do not run OTA tests and do not lock another board.
+   Anti-rollback is on (`CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK`): once an image with a higher `CONFIG_BOOTLOADER_APP_SECURE_VERSION` has booted, the eFuse refuses every lower one. A recovery image must carry at least the board's current secure version, so never recover with the original bootstrap once a later image has booted. **First** read the board's eFuse secure version and check that `CONFIG_BOOTLOADER_APP_SECURE_VERSION` in `firmware/sdkconfig.production` on current `main` is at least that: this check is the safeguard (`main` is expected to carry the highest secure version, but nothing enforces it). If it is lower, stop and ask for review. Then build the recovery set from `main` with `node scripts/secure-build.mjs build --signing-key /absolute/path/outside/the/repo/secure_boot_signing_key.pem` (RELEASING.md) and flash the whole signed set from `build-host/secure-release/` with `esptool --chip esp32p4 write-flash --encrypt @flash_args`. A published release holds only the app image and cannot recover a board on its own. Record both secure versions and the version the recovered board reports.
+3. Run the checklist below with two successive published releases: steps 3, 4, 6 and 7 on the board, and from step 5 the provider timeout, produced on the board by cutting Wi-Fi during a download. Releases are signed and immutable, so the crafted faults in step 5 (bad signature or hash, wrong target or layout, truncation, foreign redirects, NVS save errors) are covered by the host tests in `tests/test_update_service.c` and `tests/test_update_policy.c`, not on hardware.
+4. Record both results in `docs/commissioning/p4-ota-qualification.md` (date, versions, outcome per step). Until then OTA is not production-qualified and no other board is locked.
+
+Keep the Secure Boot signing key and the OTA signing key backed up throughout: without the Secure Boot key a locked board can be neither updated nor recovered.
+
 ## Acceptance and activation checklist
 
 1. Run host suites and build the signed bootstrap with `scripts/secure-build.mjs build` (see RELEASING.md).
