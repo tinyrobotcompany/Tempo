@@ -230,7 +230,7 @@ public sealed class RegistryBackupJob(IRegistryRows registry, IBackupBlobs blobs
             CertificateEvents.RegistryBackupCompleted(logger, rows.Count);
             return (name, rows.Count);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (Failures.Caught(exception, cancellationToken))
         {
             // The exception may carry storage URLs: only the event is logged.
             CertificateEvents.RegistryBackupFailed(logger);

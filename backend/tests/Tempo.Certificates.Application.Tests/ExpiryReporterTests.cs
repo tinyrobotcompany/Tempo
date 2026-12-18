@@ -48,6 +48,16 @@ public sealed class ExpiryReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_storage_timeout_is_logged_like_any_other_failure()
+    {
+        store.ExpiryFailure = new TaskCanceledException("timed out", new TimeoutException());
+
+        await Run();
+
+        Assert.Equal([(LogLevel.Warning, "certificate_expiry_check_failed")], logger.Lines);
+    }
+
+    [Fact]
     public async Task A_failed_check_is_logged_and_retried_on_the_next_run()
     {
         store.ExpiryFailure = new InvalidOperationException("query failed");

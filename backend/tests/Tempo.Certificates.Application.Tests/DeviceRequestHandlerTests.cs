@@ -171,6 +171,17 @@ public sealed class DeviceRequestHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_timed_out_nonce_sweep_admits_nothing_and_is_logged()
+    {
+        store.SweepFailure = new TaskCanceledException("timed out", new TimeoutException());
+
+        await Assert.ThrowsAsync<TaskCanceledException>(() => Handle(device.Signed()));
+
+        Assert.Empty(store.Nonces);
+        Assert.Equal([(LogLevel.Warning, "nonce_cleanup_failed admission=denied")], logger.Lines);
+    }
+
+    [Fact]
     [Trait("python", "test_adapters.py::test_cleanup_failure_prevents_more_nonce_admission")]
     public async Task A_failed_nonce_sweep_admits_nothing_and_is_logged()
     {

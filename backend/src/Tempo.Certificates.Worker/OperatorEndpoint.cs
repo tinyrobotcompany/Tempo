@@ -147,7 +147,7 @@ public sealed class OperatorEndpoint(
         {
             return Error(403, "access_denied");
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (Failures.Caught(exception, cancellationToken))
         {
             // The exception may carry provider or token detail: never logged.
             return Error(500, "operator_step_failed");
