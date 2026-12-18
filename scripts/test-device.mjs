@@ -38,10 +38,17 @@ export function create(dir, serial) {
   return { public_key_base64: Buffer.from(publicPem(identity(dir))).toString('base64'), serial, device_id: deviceIdOf(dir) };
 }
 
+// The server accepts exactly one requested extension, the SAN. macOS ships LibreSSL as
+// openssl, and a local config can add extensions, so require OpenSSL 3 and use our own config.
 function csrFor(dir, id) {
+  const version = execFileSync('openssl', ['version']).toString().trim();
+  if (!/^OpenSSL ([3-9]|[1-9][0-9])\./.test(version))
+    throw new Error(`openssl must be OpenSSL 3 or later (found: ${version}); put Homebrew's openssl@3 first on PATH`);
   const name = `d-${id}.${SUFFIX}`;
-  return execFileSync('openssl', ['req', '-new', '-key', path.join(dir, 'tls.pem'), '-subj', `/CN=${name}`,
-    '-addext', `subjectAltName=DNS:${name}`], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+  const config = path.join(dir, 'csr.cnf');
+  writeFileSync(config, `[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = ${name}\n[ext]\nsubjectAltName = DNS:${name}\n`);
+  return execFileSync('openssl', ['req', '-new', '-config', config, '-reqexts', 'ext', '-key', path.join(dir, 'tls.pem')],
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, OPENSSL_CONF: config } }).toString();
 }
 
 export function signedRequest(dir, action, extra = {}, now = Math.floor(Date.now() / 1000)) {

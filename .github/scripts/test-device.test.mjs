@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
@@ -111,4 +111,31 @@ test('create refuses to overwrite an existing identity', (t) => {
   const before = readFileSync(path.join(dir, 'identity.pem'));
   assert.throws(() => create(dir, 'smoke-test-1'), /exists/);
   assert.deepEqual(readFileSync(path.join(dir, 'identity.pem')), before);
+});
+
+test('the CSR requests only the SAN, whatever the local OpenSSL config adds', (t) => {
+  const dir = scratch(t);
+  create(dir, 'smoke-test-1');
+  const conf = path.join(dir, 'hostile.cnf');
+  writeFileSync(conf, '[req]\ndistinguished_name = dn\nreq_extensions = v3_req\n[dn]\n[v3_req]\nbasicConstraints = CA:TRUE\nkeyUsage = keyCertSign\n');
+  const saved = process.env.OPENSSL_CONF;
+  process.env.OPENSSL_CONF = conf;
+  t.after(() => { if (saved === undefined) delete process.env.OPENSSL_CONF; else process.env.OPENSSL_CONF = saved; });
+  const { csr } = JSON.parse(signedRequest(dir, 'certificate').body);
+  const text = execFileSync('openssl', ['req', '-noout', '-text'], { input: csr, env: { ...process.env, OPENSSL_CONF: '' } }).toString();
+  const requested = text.split('Requested Extensions:')[1] ?? '';
+  assert.match(requested, /Subject Alternative Name/);
+  assert.doesNotMatch(requested, /Basic Constraints|Key Usage/);
+});
+
+test('certificate refuses an openssl that is not OpenSSL 3 or later', (t) => {
+  const dir = scratch(t);
+  create(dir, 'smoke-test-1');
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'openssl'), '#!/bin/sh\necho "LibreSSL 3.3.6"\n', { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  t.after(() => { process.env.PATH = saved; });
+  assert.throws(() => signedRequest(dir, 'certificate'), /OpenSSL 3/);
 });
