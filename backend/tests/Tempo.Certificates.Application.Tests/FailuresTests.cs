@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace Tempo.Certificates.Application.Tests;
@@ -37,7 +36,8 @@ public sealed class FailuresTests
     [Fact]
     public void Every_catch_all_in_the_backend_uses_the_shared_rule()
     {
-        var source = Path.GetFullPath(Path.Combine(Here(), "..", "..", "src"));
+        // Found from the test binaries: CI builds map source paths to /_/, so CallerFilePath cannot be used.
+        var source = Path.Combine(Tempo.Certificates.Architecture.ArchitectureRules.BackendRoot(), "src");
         var filter = new Regex(@"catch \(Exception(?: \w+)?\) when \((?!Failures\.Caught\()[^\n]*Cancel", RegexOptions.CultureInvariant);
         var offenders = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -48,6 +48,4 @@ public sealed class FailuresTests
         Assert.True(Directory.Exists(source), source);
         Assert.Empty(offenders);
     }
-
-    private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 }
