@@ -412,7 +412,8 @@ different account from the data they protect.
   worker during cutover.
 - **Errors.** Exceptions are caught and logged as `worker_cycle_failed lane=<lane>`.
 - **Timeout.** The worker's `functionTimeout` is `00:30:00` (the device API keeps `00:10:00`).
-  Each invocation starts no new job after two minutes from its start
+  Each invocation always starts its first due job, then no further job once two
+  minutes have passed since it started
   (`JobProcessor.StartBudget`); the rest run a minute later. The 30 minutes give a
   worst-case issuance (ACME polls plus HTTP and Table timeouts) room to finish.
 

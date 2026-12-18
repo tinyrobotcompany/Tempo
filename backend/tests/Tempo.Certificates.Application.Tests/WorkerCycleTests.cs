@@ -163,10 +163,10 @@ public sealed class WorkerCycleTests : IDisposable
             acmeFactory.Accounts);
     }
 
-    // The start budget covers the whole invocation, so slow pre-work (sweep, expiry check,
-    // secret reads) cannot push a job's start late into the function timeout (C4 review).
+    // The start budget covers the whole invocation, but a run always starts its first due job,
+    // so slow pre-work (sweep, expiry check, secret reads) can never stall jobs silently (C4 review).
     [Fact]
-    public async Task Time_spent_before_the_jobs_counts_against_the_start_budget()
+    public async Task A_run_starts_its_first_due_job_even_after_slow_pre_work()
     {
         vault.Values["acme-account-key"] = "account key";
         vault.Values["acme-account-uri-staging"] = "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7";
@@ -180,8 +180,7 @@ public sealed class WorkerCycleTests : IDisposable
 
         await Run(DeviceLane.Device);
 
-        Assert.Equal(("pending", 0), (store.Row(device.Id, DeviceLane.Device)!.State, store.Row(device.Id, DeviceLane.Device)!.Attempts));
-        Assert.Empty(acmeFactory.Accounts);
+        Assert.Equal(("ready", "chain"), (store.Row(device.Id, DeviceLane.Device)!.State, store.Row(device.Id, DeviceLane.Device)!.Certificate));
     }
 
     [Theory]
