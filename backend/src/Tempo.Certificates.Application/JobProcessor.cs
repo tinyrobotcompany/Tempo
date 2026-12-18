@@ -77,7 +77,7 @@ public sealed class JobProcessor(
             CertificateEvents.IssuanceBudgetReached(logger, refusal.Scope);
             await StopAsync(job, "issuance_quota", refusal.RetryAfter, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (Failures.Caught(exception, cancellationToken))
         {
             CertificateEvents.JobFailed(logger);
             await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);

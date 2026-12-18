@@ -85,7 +85,7 @@ public sealed class DeviceEndpoint(Func<bool> admit, Func<ReadOnlyMemory<byte>, 
         {
             return Error(rejection.Status, rejection.Code, ContractHeaders);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (Failures.Caught(exception, cancellationToken))
         {
             return Error(503, "service_unavailable", [("Retry-After", "60")]);
         }
