@@ -24,6 +24,10 @@ public sealed class JobProcessor(
 
     public const int LeaseSeconds = 900;
 
+    /// <summary>A run starts no new job after this; one issuance takes up to about 5.5 minutes
+    /// and the worker's functionTimeout is 10.</summary>
+    public static readonly TimeSpan StartBudget = TimeSpan.FromMinutes(2);
+
     private const int MaxAttempts = 4;
     private const int CheckpointAttempts = 8;
     private const long Day = 86400;
@@ -31,8 +35,14 @@ public sealed class JobProcessor(
     /// <summary>Processes every due job of one lane.</summary>
     public async Task RunJobsAsync(string lane, CancellationToken cancellationToken)
     {
+        var started = time.GetTimestamp();
         await foreach (var candidate in store.CandidatesAsync(Now(), cancellationToken).ConfigureAwait(false))
         {
+            if (time.GetElapsedTime(started) >= StartBudget)
+            {
+                return;
+            }
+
             if (candidate.Lane == lane)
             {
                 await ProcessAsync(candidate, cancellationToken).ConfigureAwait(false);
@@ -67,7 +77,7 @@ public sealed class JobProcessor(
             CertificateEvents.IssuanceBudgetReached(logger, refusal.Scope);
             await StopAsync(job, "issuance_quota", refusal.RetryAfter, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             CertificateEvents.JobFailed(logger);
             await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);

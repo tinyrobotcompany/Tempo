@@ -30,7 +30,7 @@ public sealed class ExpiryReporter(IDeviceStateStore store, TimeProvider time, I
                 CertificateEvents.CertificatesExpiringSoon(logger, count);
             }
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             CertificateEvents.ExpiryCheckFailed(logger);
         }

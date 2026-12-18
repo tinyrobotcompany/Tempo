@@ -59,6 +59,39 @@ public sealed class WorkerCycleTests : IDisposable
         Assert.Equal([(LogLevel.Warning, "nonce_cleanup_failed admission=worker")], logger.Lines);
     }
 
+    // HttpClient and the Azure SDK report their own timeouts as cancellation while the run
+    // itself is not cancelled; those are failures and must reach the alerts (C4 review).
+    [Theory]
+    [InlineData("vault", "worker_cycle_failed lane=dns")]
+    [InlineData("enumeration", "worker_cycle_failed lane=dns")]
+    [InlineData("sweep", "nonce_cleanup_failed admission=worker")]
+    public async Task A_provider_timeout_is_logged_like_any_other_failure(string where, string line)
+    {
+        var timeout = new TaskCanceledException("timed out", new TimeoutException());
+        switch (where)
+        {
+            case "vault": vault.Failure = timeout; break;
+            case "enumeration": store.CandidatesFailure = timeout; break;
+            default: store.SweepFailure = timeout; break;
+        }
+
+        await Run(DeviceLane.Dns);
+
+        Assert.Contains((LogLevel.Warning, line), logger.Lines);
+    }
+
+    [Fact]
+    public async Task A_cancelled_cycle_is_not_reported_as_a_failure()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        store.CandidatesFailure = new OperationCanceledException(cancelled.Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cycle.RunAsync(DeviceLane.Dns, cancelled.Token));
+
+        Assert.DoesNotContain((LogLevel.Warning, "worker_cycle_failed lane=dns"), logger.Lines);
+    }
+
     [Fact]
     [Trait("python", "test_adapters.py::test_worker_cleans_nonces_even_when_vault_is_unavailable")]
     public async Task Nonces_are_swept_even_when_the_vault_is_unavailable()

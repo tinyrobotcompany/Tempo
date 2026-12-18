@@ -137,7 +137,7 @@ public sealed class DeviceRequestHandler(IDeviceStateStore store, string suffix,
         {
             await store.ExpireNoncesAsync(now, identifier, NonceSweepLimit, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             CertificateEvents.NonceCleanupFailed(logger, "denied");
             throw;

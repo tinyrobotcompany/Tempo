@@ -47,7 +47,7 @@ public sealed class WorkerCycle(
             var issuer = new CloudIssuer(secrets, acmeFactory, acmeEnvironment, dns, logger);
             await new JobProcessor(store, issuer, dns, budget, time, logger).RunJobsAsync(lane, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             CertificateEvents.WorkerCycleFailed(logger, lane);
         }
@@ -59,7 +59,7 @@ public sealed class WorkerCycle(
         {
             await store.ExpireNoncesAsync(time.GetUtcNow().ToUnixTimeSeconds(), null, NonceSweepLimit, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             CertificateEvents.NonceCleanupFailed(logger, "worker");
         }
