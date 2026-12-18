@@ -24,18 +24,18 @@ public sealed class JobProcessor(
 
     public const int LeaseSeconds = 900;
 
-    /// <summary>A run starts no new job after this; one issuance takes up to about 5.5 minutes
-    /// and the worker's functionTimeout is 10.</summary>
+    /// <summary>A worker invocation starts no new job after this, measured from its start; the
+    /// worker's functionTimeout (30 minutes) leaves a worst-case job room to finish.</summary>
     public static readonly TimeSpan StartBudget = TimeSpan.FromMinutes(2);
 
     private const int MaxAttempts = 4;
     private const int CheckpointAttempts = 8;
     private const long Day = 86400;
 
-    /// <summary>Processes every due job of one lane.</summary>
-    public async Task RunJobsAsync(string lane, CancellationToken cancellationToken)
+    /// <summary>Processes the due jobs of one lane, starting none once <see cref="StartBudget"/> has
+    /// passed since <paramref name="started"/> (a <see cref="TimeProvider"/> timestamp).</summary>
+    public async Task RunJobsAsync(string lane, long started, CancellationToken cancellationToken)
     {
-        var started = time.GetTimestamp();
         await foreach (var candidate in store.CandidatesAsync(Now(), cancellationToken).ConfigureAwait(false))
         {
             if (time.GetElapsedTime(started) >= StartBudget)

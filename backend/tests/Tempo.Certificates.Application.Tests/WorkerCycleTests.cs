@@ -163,6 +163,27 @@ public sealed class WorkerCycleTests : IDisposable
             acmeFactory.Accounts);
     }
 
+    // The start budget covers the whole invocation, so slow pre-work (sweep, expiry check,
+    // secret reads) cannot push a job's start late into the function timeout (C4 review).
+    [Fact]
+    public async Task Time_spent_before_the_jobs_counts_against_the_start_budget()
+    {
+        vault.Values["acme-account-key"] = "account key";
+        vault.Values["acme-account-uri-staging"] = "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7";
+        vault.Values["acme-staging-roots"] = "staging roots";
+        store.Update(device.Id, DeviceLane.Device, row =>
+        {
+            (row.State, row.Operation, row.Attempts, row.NextAttempt) = ("pending", "certificate", 0, Now);
+            (row.JobId, row.Csr) = ("job", TestDevice.Csr(device.Hostname));
+        });
+        store.OnSweep = () => clock.Advance(JobProcessor.StartBudget);
+
+        await Run(DeviceLane.Device);
+
+        Assert.Equal(("pending", 0), (store.Row(device.Id, DeviceLane.Device)!.State, store.Row(device.Id, DeviceLane.Device)!.Attempts));
+        Assert.Empty(acmeFactory.Accounts);
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("""{"key":"k"}""")]

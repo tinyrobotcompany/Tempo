@@ -254,7 +254,7 @@ public sealed class JobProcessorTests : IDisposable
         SeedAddressJob();
         var issuer = ScriptedIssuer.Unreachable();
 
-        await Processor(issuer).RunJobsAsync(DeviceLane.Dns, TestContext.Current.CancellationToken);
+        await Processor(issuer).RunJobsAsync(DeviceLane.Dns, clock.GetTimestamp(), TestContext.Current.CancellationToken);
 
         Assert.Equal("ready", store.Row(device.Id, DeviceLane.Dns)!.State);
         Assert.Equal("pending", Device().State);
@@ -278,8 +278,8 @@ public sealed class JobProcessorTests : IDisposable
         Assert.Empty(logger.Lines);
     }
 
-    // One issuance can take about 5.5 minutes and the worker's functionTimeout is 10, so a
-    // run stops starting new jobs once its budget is spent; the rest wait for the next run.
+    // A run stops starting new jobs once its budget is spent, so a backlog cannot push it
+    // past the function timeout; the rest wait for the next run.
     [Theory]
     [InlineData(false, 2)]
     [InlineData(true, 1)]
@@ -305,7 +305,7 @@ public sealed class JobProcessorTests : IDisposable
             return new IssuedCertificate("chain", Now + 10000, Now + 20000);
         });
 
-        await Processor(issuer).RunJobsAsync(DeviceLane.Device, TestContext.Current.CancellationToken);
+        await Processor(issuer).RunJobsAsync(DeviceLane.Device, clock.GetTimestamp(), TestContext.Current.CancellationToken);
 
         Assert.Equal(orders, issuer.Orders);
         var waiting = new[] { Device(), store.Row(other.Id, DeviceLane.Device)! }.Where(row => row.State == "pending").ToList();
