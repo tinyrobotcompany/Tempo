@@ -811,7 +811,9 @@ and `Retry-After`.
 
 The live smoke test (decision 5) is run by Simon through the factory workflow.
 It registers a dedicated test identity, then sends signed `status` requests to
-`enroll.tempo…`. No agent runs it.
+`enroll.tempo…`. `node scripts/test-device.mjs create` makes that identity (keys stay in
+the git-ignored `build-host/test-device/`) and prints the three workflow inputs;
+`status`, `certificate` and `address <RFC1918>` send signed requests to the enroll name.
 
 ## 5. Infrastructure changes
 
