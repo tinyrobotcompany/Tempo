@@ -179,6 +179,32 @@ public sealed class JobProcessorTests : IDisposable
         Assert.Equal(("ready", "chain", "job-1"), (row.State, row.Certificate, row.CompletedJob));
     }
 
+    // The worker's functionTimeout (30 minutes) is longer than LeaseSeconds (15): safe because each
+    // checkpoint renews the lease, so another run during a long job never sees it due (Codex, #111).
+    [Fact]
+    public async Task A_run_overlapping_a_long_job_never_takes_it()
+    {
+        SeedCertificateJob();
+        var overlapping = ScriptedIssuer.Unreachable();
+
+        await Process(new ScriptedIssuer(async progress =>
+        {
+            for (var step = 0; step < 3; step++)
+            {
+                clock.Now += 10 * 60;
+                await progress.RecordChallengeAsync(TestDevice.CurrentChallenge, CancellationToken.None);
+                clock.Now += 4 * 60;
+                await Processor(overlapping).RunJobsAsync(DeviceLane.Device, clock.GetTimestamp(), CancellationToken.None);
+            }
+
+            await progress.ChargeAsync(CancellationToken.None);
+            return new IssuedCertificate("chain", Now + 10000, Now + 20000);
+        }));
+
+        Assert.Equal(0, overlapping.Orders);
+        Assert.Equal(("ready", "chain", 1L), (Device().State, Device().Certificate, Device().Attempts));
+    }
+
     [Fact]
     public async Task An_expired_lease_stops_the_order_before_any_budget_is_charged()
     {
