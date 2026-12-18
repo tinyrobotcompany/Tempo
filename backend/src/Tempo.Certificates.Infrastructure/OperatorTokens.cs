@@ -128,12 +128,18 @@ public sealed class GitHubApprovalVerifier(HttpClient http, TimeProvider time)
 /// </summary>
 public static class DataPlaneToken
 {
+    // Azure issues Key Vault tokens with Key Vault's first-party application ID as
+    // the audience rather than its URL (seen live on 2026-12-17).
+    private const string KeyVaultApplicationId = "cfa8b339-82a2-471a-a3c9-0fc0be7a4093";
+
     public static bool Matches(string token, string audience, string tenantId, string objectId)
     {
         try
         {
             var claims = GitHubApprovalVerifier.JwtPart(token.Split('.') is { Length: 3 } parts ? parts[1] : throw new FormatException());
-            return GitHubApprovalVerifier.Text(claims, "aud")?.TrimEnd('/') == audience.TrimEnd('/')
+            var issued = GitHubApprovalVerifier.Text(claims, "aud")?.TrimEnd('/');
+            var resource = audience.TrimEnd('/');
+            return (issued == resource || (resource == "https://vault.azure.net" && issued == KeyVaultApplicationId))
                 && GitHubApprovalVerifier.Text(claims, "tid") == tenantId
                 && GitHubApprovalVerifier.Text(claims, "oid") == objectId;
         }
