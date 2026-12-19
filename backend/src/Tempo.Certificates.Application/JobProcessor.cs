@@ -24,19 +24,34 @@ public sealed class JobProcessor(
 
     public const int LeaseSeconds = 900;
 
+    /// <summary>After its first job, a worker invocation starts no further job once this has passed
+    /// since its start; the worker's functionTimeout (30 minutes) leaves a worst-case job room.</summary>
+    public static readonly TimeSpan StartBudget = TimeSpan.FromMinutes(2);
+
     private const int MaxAttempts = 4;
     private const int CheckpointAttempts = 8;
     private const long Day = 86400;
 
-    /// <summary>Processes every due job of one lane.</summary>
-    public async Task RunJobsAsync(string lane, CancellationToken cancellationToken)
+    /// <summary>Processes the due jobs of one lane. The first always starts, so slow pre-work cannot
+    /// stall the lane; no further job starts once <see cref="StartBudget"/> has passed since
+    /// <paramref name="started"/> (a <see cref="TimeProvider"/> timestamp).</summary>
+    public async Task RunJobsAsync(string lane, long started, CancellationToken cancellationToken)
     {
+        var first = true;
         await foreach (var candidate in store.CandidatesAsync(Now(), cancellationToken).ConfigureAwait(false))
         {
-            if (candidate.Lane == lane)
+            if (candidate.Lane != lane)
             {
-                await ProcessAsync(candidate, cancellationToken).ConfigureAwait(false);
+                continue;
             }
+
+            if (!first && time.GetElapsedTime(started) >= StartBudget)
+            {
+                return;
+            }
+
+            first = false;
+            await ProcessAsync(candidate, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -67,7 +82,7 @@ public sealed class JobProcessor(
             CertificateEvents.IssuanceBudgetReached(logger, refusal.Scope);
             await StopAsync(job, "issuance_quota", refusal.RetryAfter, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (Failures.Caught(exception, cancellationToken))
         {
             CertificateEvents.JobFailed(logger);
             await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);

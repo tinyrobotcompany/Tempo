@@ -38,6 +38,7 @@ public sealed class JobProcessorTests : IDisposable
     [InlineData("timeout")]
     [InlineData("value")]
     [InlineData("rejected")]
+    [InlineData("http-timeout")]
     [Trait("python", "test_service.py::test_failed_worker_retains_existing_certificate_and_schedules_retry")]
     public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure)
     {
@@ -46,6 +47,9 @@ public sealed class JobProcessorTests : IDisposable
         {
             "timeout" => new TimeoutException("secret"),
             "value" => new ArgumentException("secret"),
+            // HttpClient and the Azure SDK report their own timeouts as cancellation
+            // while the run itself is not cancelled (local review of C4, 2026-12-18).
+            "http-timeout" => new TaskCanceledException("secret", new TimeoutException()),
             _ => new RejectedRequestException("secret"),
         };
 
@@ -175,6 +179,32 @@ public sealed class JobProcessorTests : IDisposable
         Assert.Equal(("ready", "chain", "job-1"), (row.State, row.Certificate, row.CompletedJob));
     }
 
+    // The worker's functionTimeout (30 minutes) is longer than LeaseSeconds (15): safe because each
+    // checkpoint renews the lease, so another run during a long job never sees it due (Codex, #111).
+    [Fact]
+    public async Task A_run_overlapping_a_long_job_never_takes_it()
+    {
+        SeedCertificateJob();
+        var overlapping = ScriptedIssuer.Unreachable();
+
+        await Process(new ScriptedIssuer(async progress =>
+        {
+            for (var step = 0; step < 3; step++)
+            {
+                clock.Now += 10 * 60;
+                await progress.RecordChallengeAsync(TestDevice.CurrentChallenge, CancellationToken.None);
+                clock.Now += 4 * 60;
+                await Processor(overlapping).RunJobsAsync(DeviceLane.Device, clock.GetTimestamp(), CancellationToken.None);
+            }
+
+            await progress.ChargeAsync(CancellationToken.None);
+            return new IssuedCertificate("chain", Now + 10000, Now + 20000);
+        }));
+
+        Assert.Equal(0, overlapping.Orders);
+        Assert.Equal(("ready", "chain", 1L), (Device().State, Device().Certificate, Device().Attempts));
+    }
+
     [Fact]
     public async Task An_expired_lease_stops_the_order_before_any_budget_is_charged()
     {
@@ -250,10 +280,63 @@ public sealed class JobProcessorTests : IDisposable
         SeedAddressJob();
         var issuer = ScriptedIssuer.Unreachable();
 
-        await Processor(issuer).RunJobsAsync(DeviceLane.Dns, TestContext.Current.CancellationToken);
+        await Processor(issuer).RunJobsAsync(DeviceLane.Dns, clock.GetTimestamp(), TestContext.Current.CancellationToken);
 
         Assert.Equal("ready", store.Row(device.Id, DeviceLane.Dns)!.State);
         Assert.Equal("pending", Device().State);
+    }
+
+    [Fact]
+    public async Task A_cancelled_run_leaves_the_job_leased_and_logs_nothing()
+    {
+        SeedCertificateJob();
+        using var cancelled = new CancellationTokenSource();
+        var issuer = new ScriptedIssuer(_ =>
+        {
+            cancelled.Cancel();
+            throw new OperationCanceledException(cancelled.Token);
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await Processor(issuer).ProcessAsync(await Candidate(), cancelled.Token));
+
+        Assert.Equal("running", Device().State);
+        Assert.Empty(logger.Lines);
+    }
+
+    // A run stops starting new jobs once its budget is spent, so a backlog cannot push it
+    // past the function timeout; the rest wait for the next run.
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public async Task A_run_starts_no_new_job_once_its_time_budget_is_spent(bool slow, int orders)
+    {
+        using var other = new TestDevice();
+        store.Register(other);
+        SeedCertificateJob();
+        store.Update(other.Id, DeviceLane.Device, row =>
+        {
+            (row.State, row.Operation, row.Attempts, row.NextAttempt) = ("pending", "certificate", 0, Now);
+            (row.JobId, row.Error, row.Csr) = ("job-3", "", TestDevice.Csr(other.Hostname));
+        });
+        var issuer = new ScriptedIssuer(async progress =>
+        {
+            if (slow)
+            {
+                clock.Advance(JobProcessor.StartBudget);
+            }
+
+            await progress.RecordChallengeAsync(TestDevice.CurrentChallenge, CancellationToken.None);
+            await progress.ChargeAsync(CancellationToken.None);
+            return new IssuedCertificate("chain", Now + 10000, Now + 20000);
+        });
+
+        await Processor(issuer).RunJobsAsync(DeviceLane.Device, clock.GetTimestamp(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(orders, issuer.Orders);
+        var waiting = new[] { Device(), store.Row(other.Id, DeviceLane.Device)! }.Where(row => row.State == "pending").ToList();
+        Assert.Equal(2 - orders, waiting.Count);
+        Assert.All(waiting, row => Assert.Equal(0, row.Attempts));
     }
 
     [Fact]

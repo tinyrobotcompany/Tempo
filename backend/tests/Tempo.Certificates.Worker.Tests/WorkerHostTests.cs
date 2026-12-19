@@ -214,4 +214,16 @@ public sealed class WorkerHostTests
     {
         public Task RunAsync(string lane, CancellationToken cancellationToken) => run(lane, cancellationToken);
     }
+
+    // A run starts jobs only within JobProcessor.StartBudget, but one issuance can take well over
+    // ten minutes once every ACME poll, HTTP call (15 s) and Table retry hits its limit. The
+    // worker's functionTimeout must leave that whole case room (C4 review, 2026-12-18).
+    [Fact]
+    public void The_function_timeout_covers_the_start_budget_and_a_worst_case_job()
+    {
+        using var host = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "host.json")));
+        var timeout = TimeSpan.Parse(host.RootElement.GetProperty("functionTimeout").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.True(timeout >= JobProcessor.StartBudget + TimeSpan.FromMinutes(25), $"functionTimeout {timeout} is too short");
+    }
 }

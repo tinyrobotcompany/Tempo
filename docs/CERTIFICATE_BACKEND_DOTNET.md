@@ -411,7 +411,11 @@ different account from the data they protect.
   make concurrent workers safe, which allows a parallel run with the Python
   worker during cutover.
 - **Errors.** Exceptions are caught and logged as `worker_cycle_failed lane=<lane>`.
-- **Timeout.** `functionTimeout` is `00:10:00`.
+- **Timeout.** The worker's `functionTimeout` is `00:30:00` (the device API keeps `00:10:00`).
+  Each invocation always starts its first due job, then no further job once two
+  minutes have passed since it started
+  (`JobProcessor.StartBudget`); the rest run a minute later. The 30 minutes give a
+  worst-case issuance (ACME polls plus HTTP and Table timeouts) room to finish.
 
 **Executions and GB-s each month, against the free grant** (30-day month, 512 MB
 = 0.5 GB, each execution billed at the 1 s minimum; worst case, assuming no two

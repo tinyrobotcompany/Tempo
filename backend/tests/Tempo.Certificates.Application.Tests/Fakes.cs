@@ -110,9 +110,13 @@ internal sealed class MemoryDeviceStore : IDeviceStateStore
         return Task.FromResult(true);
     }
 
+    /// <summary>Runs during each sweep, for example to let time pass.</summary>
+    public Action? OnSweep { get; set; }
+
     public Task<int> ExpireNoncesAsync(long now, string? identifier, int limit, CancellationToken cancellationToken)
     {
         Calls.Add("sweep");
+        OnSweep?.Invoke();
         Sweeps.Add((now, identifier, limit));
         return SweepFailure is null ? Task.FromResult(0) : Task.FromException<int>(SweepFailure);
     }
