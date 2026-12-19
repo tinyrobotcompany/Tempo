@@ -143,7 +143,9 @@ chain curl trusts.
   certificates renew themselves), so a failed or cancelled run never leaves
   devices on the default certificate. Set it by a reviewed PR as soon as the
   first `issue` deployment succeeds.
-- `off` leaves the name alone: to roll back, merge `off`, then remove the binding.
+- `off` leaves the name alone. Since cutover C4 production firmware enrolls only on
+  this name and the Python fallback is deleted, so `off` or removing the binding is
+  not a rollback: it stops every enrollment. Fix forward (redeploy a known-good package).
 
 A fresh environment starts again with `issue`. `enrollmentUrl` is
 `https://enroll.tempo.tinyrobotcompany.io/v1/device`, the URL the production firmware uses.

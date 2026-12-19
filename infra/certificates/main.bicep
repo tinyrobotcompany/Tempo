@@ -32,7 +32,7 @@ var hostIds = { api: 'tempo-device-api', worker: 'tempo-worker' }
 var siteNames = { api: toLower('${prefix}-device-api'), worker: toLower('${prefix}-worker') }
 // Design 2.5: the stable enrollment name, a CNAME to the device API (Simon keeps it in Spaceship).
 var enrollHostName = 'enroll.tempo.tinyrobotcompany.io'
-@description('Enroll name (design 2.5): issue until its certificate exists, then serve, so a deployment never re-binds it without TLS; off to roll back.')
+@description('Enroll name (design 2.5): issue until its certificate exists, then serve, so a deployment never re-binds it without TLS; off touches nothing. Since cutover C4 devices enroll only on this name: off is no rollback.')
 @allowed(['off', 'issue', 'serve'])
 param enrollDomain string = 'serve'
 // Groups and GitHub federation are established once by bootstrap.bicep.
