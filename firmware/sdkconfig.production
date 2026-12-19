@@ -58,4 +58,4 @@ CONFIG_LWIP_MAX_SOCKETS=16
 # HMAC_UP identity key: eFuse BLOCK_KEY5, burned by the factory lockdown.
 CONFIG_TEMPO_IDENTITY_HMAC_KEY_ID=5
 CONFIG_TEMPO_PRODUCTION_IDENTITY=y
-CONFIG_TEMPO_ENROLLMENT_URL="https://tempo-westeurope-api.politemushroom-8174e848.westeurope.azurecontainerapps.io/v1/device"
+CONFIG_TEMPO_ENROLLMENT_URL="https://enroll.tempo.tinyrobotcompany.io/v1/device"

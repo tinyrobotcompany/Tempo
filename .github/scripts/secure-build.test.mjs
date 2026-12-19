@@ -109,7 +109,7 @@ test('profile commits the documented choices', () => {
   const profile = read('firmware/sdkconfig.production');
   for (const line of ['CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y', 'CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y',
     '# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES is not set', 'CONFIG_BOOTLOADER_APP_SECURE_VERSION=1',
-    'CONFIG_TEMPO_ENROLLMENT_URL="https://tempo-westeurope-api.politemushroom-8174e848.westeurope.azurecontainerapps.io/v1/device"',
+    'CONFIG_TEMPO_ENROLLMENT_URL="https://enroll.tempo.tinyrobotcompany.io/v1/device"',
     'CONFIG_TEMPO_IDENTITY_HMAC_KEY_ID=5', 'CONFIG_SECURE_BOOT_REQUIRE_ALREADY_ENABLED=y',
     'CONFIG_SECURE_FLASH_REQUIRE_ALREADY_ENABLED=y', 'CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_ENC=y']) {
     assert.ok(profile.includes(line + '\n'), line);

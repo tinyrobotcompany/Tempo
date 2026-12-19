@@ -35,7 +35,7 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
 // https://learn.microsoft.com/azure/azure-monitor/reference/tables/apptraces
 // https://learn.microsoft.com/azure/azure-monitor/reference/tables/functionapplogs
 var logs = 'union isfuzzy=true (datatable(TimeGenerated:datetime, Message:string)[]), (ContainerAppConsoleLogs_CL | project TimeGenerated, Message = Log_s), (AppTraces | project TimeGenerated, Message), (FunctionAppLogs | project TimeGenerated, Message)'
-// Four rules, grouped by what the owner must do. Each event has its own minimum
+// Five rules, grouped by what the owner must do. Each event has its own minimum
 // count within the rule's window; the rule fires when ANY event reaches its
 // minimum. Every rule is stateful: one email when it fires, one when it resolves.
 var alerts = [
@@ -49,8 +49,12 @@ var alerts = [
     events: [{ name: 'device_job_invalid', minimum: 1 }, { name: 'device_job_failed', minimum: 3 }]
     text: 'Device certificate/DNS requests are failing. Events: device_job_invalid (1 or more) or device_job_failed (3 or more), in 1 hour.' }
   { name: 'housekeeping', severity: 2, window: 'PT30M', every: 'PT15M'
-    events: [{ name: 'nonce_cleanup_failed', minimum: 1 }, { name: 'nonce_cleanup_budget_reached', minimum: 1 }, { name: 'registry_backup_failed', minimum: 1 }]
-    text: 'Housekeeping is failing: replay-nonce cleanup failing or backlogged (API admission may be denied), or the daily device registry backup failed. Events: nonce_cleanup_failed, nonce_cleanup_budget_reached, registry_backup_failed (any, 1 or more in 30 minutes).' }
+    events: [{ name: 'nonce_cleanup_failed', minimum: 1 }, { name: 'nonce_cleanup_budget_reached', minimum: 1 }]
+    text: 'Replay-nonce housekeeping is failing or backlogged; API admission may be denied. Events: nonce_cleanup_failed, nonce_cleanup_budget_reached (any, 1 or more in 30 minutes).' }
+  // The backup runs once a day: a one-day window keeps a failing backup firing until one succeeds.
+  { name: 'registry-backup', severity: 2, window: 'P1D', every: 'PT1H'
+    events: [{ name: 'registry_backup_failed', minimum: 1 }]
+    text: 'The daily device registry backup failed (missing settings included). Events: registry_backup_failed (1 or more in 1 day).' }
 ]
 resource rules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for alert in alerts: {
   name: '${prefix}-${alert.name}'

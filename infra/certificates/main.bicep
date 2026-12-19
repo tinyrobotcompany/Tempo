@@ -11,9 +11,6 @@ param project string = 'tempo'
 param location string = 'westeurope'
 @description('Stable name generation. Change only for an intentional fresh rebuild, never on each deployment.')
 param generation string = '1'
-@description('Reviewed image digest from the image-build workflow; empty deploys the foundation only.')
-param imageDigest string = '30bdf6688868aad851b0387ba015eb1ea89de00fd9d04e647a9c764fca10d628'
-var deployCompute = !empty(imageDigest)
 @description('Run ID of the promoted backend package build (design 6.3); empty deploys no package.')
 param backendBuildRunId string = '50267706676'
 @description('SHA-256 of the SHA256SUMS of the promoted package, which pins both app zips.')
@@ -62,7 +59,6 @@ module data 'data.bicep' = {
     apiPrincipal: security.outputs.apiPrincipal
     workerPrincipal: security.outputs.workerPrincipal
     factoryPrincipal: security.outputs.factoryPrincipal
-    bootstrapPrincipal: security.outputs.bootstrapPrincipal
     backupPrincipal: security.outputs.backupPrincipal
     restorePrincipal: security.outputs.restorePrincipal
     hostIds: hostIds
@@ -89,48 +85,14 @@ module ops 'ops.bicep' = {
   scope: groups[3]
   params: { location: location, prefix: prefix, alertEmail: alertEmail }
 }
-module compute 'compute.bicep' = if (deployCompute) {
-  name: '${prefix}-compute'
-  scope: groups[4]
-  params: {
-    location: location
-    prefix: prefix
-    image: '${data.outputs.registry}/tempo-certificates@sha256:${imageDigest}'
-    registry: data.outputs.registry
-    subnet: network.outputs.computeSubnet
-    logWorkspaceId: ops.outputs.workspaceId
-    logWorkspaceKey: ops.outputs.sharedKey
-    apiIdentity: security.outputs.apiIdentity
-    apiClient: security.outputs.apiClient
-    workerIdentity: security.outputs.workerIdentity
-    workerClient: security.outputs.workerClient
-    factoryIdentity: security.outputs.factoryIdentity
-    factoryClient: security.outputs.factoryClient
-    bootstrapIdentity: security.outputs.bootstrapIdentity
-    bootstrapClient: security.outputs.bootstrapClient
-    tableEndpoint: data.outputs.endpoint
-    vaultUrl: security.outputs.vaultUrl
-    dnsDomain: dnsDomain
-    deviceSuffix: deviceSuffix
-    environment: acmeEnvironment
-    bootstrapContactEmail: ''
-    bootstrapTermsUrl: ''
-    bootstrapDnsCredentials: ''
-  }
-  dependsOn: [endpoints]
-}
-output enrollmentUrl string = deployCompute ? 'https://${compute!.outputs.hostname}/v1/device' : ''
+output enrollmentUrl string = 'https://${enrollHostName}/v1/device'
 output enrollHostName string = enrollHostName
 output enrollDomain string = enrollDomain
 output keyVaultName string = security.outputs.vaultName
-output factoryJob string = deployCompute ? compute!.outputs.factoryJob : ''
 output computeResourceGroup string = groups[4].name
-output containerRegistry string = data.outputs.registry
 
 output resourceGroups array = [for concern in concerns: 'rg-${project}-${location}-${concern}']
 output storageAccountName string = data.outputs.storageName
-output apiName string = deployCompute ? '${prefix}-api' : ''
-output workerName string = deployCompute ? '${prefix}-worker' : ''
 module functions 'functions.bicep' = {
   name: '${prefix}-functions'
   scope: groups[4]

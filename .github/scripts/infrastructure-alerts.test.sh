@@ -27,13 +27,14 @@ jq -e --arg input "$input" --arg count "[length(variables('alerts'))]" '.templat
      (.[0] | .copy.count == $count and .properties.enabled == true and .properties.autoMitigate == true and
       (.properties.actions.actionGroups | length == 1) and (.properties.scopes | length == 1)))' <<<"$ops" >/dev/null \
   || fail 'expected one email action group and one enabled, actioned rule loop'
-# Exact alert contract: four rules grouped by owner action, each event with its
-# own minimum count inside the rule's window, all evaluated every 15 minutes.
+# Exact alert contract: five rules grouped by owner action, each event with its
+# own minimum count inside the rule's window (the daily backup over a day, hourly).
 expected='[
   {"name":"worker-failing","severity":1,"window":"PT30M","every":"PT15M","events":[{"name":"worker_cycle_failed","minimum":1}]},
   {"name":"certificates-at-risk","severity":1,"window":"PT2H","every":"PT15M","events":[{"name":"certificate_expiring_soon","minimum":1},{"name":"certificate_expiry_check_failed","minimum":1},{"name":"ca_rate_limited","minimum":1}]},
   {"name":"device-requests-failing","severity":2,"window":"PT1H","every":"PT15M","events":[{"name":"device_job_invalid","minimum":1},{"name":"device_job_failed","minimum":3}]},
-  {"name":"housekeeping","severity":2,"window":"PT30M","every":"PT15M","events":[{"name":"nonce_cleanup_failed","minimum":1},{"name":"nonce_cleanup_budget_reached","minimum":1},{"name":"registry_backup_failed","minimum":1}]}]'
+  {"name":"housekeeping","severity":2,"window":"PT30M","every":"PT15M","events":[{"name":"nonce_cleanup_failed","minimum":1},{"name":"nonce_cleanup_budget_reached","minimum":1}]},
+  {"name":"registry-backup","severity":2,"window":"P1D","every":"PT1H","events":[{"name":"registry_backup_failed","minimum":1}]}]'
 jq -e --argjson want "$expected" '[.template.variables.alerts[] | {name, severity, window, every, events}] == $want' <<<"$ops" >/dev/null \
   || fail 'alert rules, events, thresholds or windows differ from the reviewed contract'
 # Each rule description names every event it covers.

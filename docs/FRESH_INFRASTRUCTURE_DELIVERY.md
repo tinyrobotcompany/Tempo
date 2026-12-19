@@ -101,15 +101,13 @@ failed eligible run while its commit remains current main; a stale run requires
 a new reviewed Bicep merge. Native GitHub path filters have a 300-file limit, so
 keep infrastructure changes focused.
 
-## Foundation, application image and activation
+## Foundation and backend package
 
-An empty `imageDigest` in main.bicep deploys the foundation only. The initial fresh
-registry must exist before the image can be built. The image delivery workflow
-builds the reviewed backend into that registry; its generated registry name must
-come from the `containerRegistry` deployment output, never a legacy literal.
-A subsequent reviewed Bicep change sets the exact 64-character image digest,
-which deploys the API, worker and jobs with that immutable image. Both stages use
-the same Azure environment. No placeholder or public sample image is deployed.
+main.bicep deploys the foundation and the two Flex Consumption apps; the promoted
+.NET package (`backendBuildRunId`, `backendPackageSha256`) is deployed onto them
+(design section 6.3). There is no container registry or image. The retired Python
+Container Apps service is deleted once by `scripts/infrastructure/retire.sh`
+(`infra/certificates/retire.json`), after the .NET package deploy succeeds.
 
 ## Enrollment name (`enroll.tempo.tinyrobotcompany.io`)
 
@@ -147,8 +145,8 @@ chain curl trusts.
   first `issue` deployment succeeds.
 - `off` leaves the name alone: to roll back, merge `off`, then remove the binding.
 
-A fresh environment starts again with `issue`. `enrollmentUrl` stays on the
-Container Apps API until cutover C5b; firmware never takes the enroll name from it.
+A fresh environment starts again with `issue`. `enrollmentUrl` is
+`https://enroll.tempo.tinyrobotcompany.io/v1/device`, the URL the production firmware uses.
 
 ## Operator environments (one-time setup)
 

@@ -8,7 +8,6 @@ param project string
 param apiPrincipal string
 param workerPrincipal string
 param factoryPrincipal string
-param bootstrapPrincipal string
 param backupPrincipal string
 param restorePrincipal string
 @description('Functions host ID per app, the path prefix each may use in the shared host containers.')
@@ -60,22 +59,6 @@ resource manufacture 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 }
 output storageId string = storage.id
 output endpoint string = storage.properties.primaryEndpoints.table
-resource containerRegistry 'Microsoft.ContainerRegistry/registries@2025-04-01' = {
-  name: 'acr${project}${unique}'
-  location: location
-  sku: { name: 'Basic' }
-  properties: { adminUserEnabled: false, anonymousPullEnabled: false, publicNetworkAccess: 'Enabled' }
-}
-resource pull 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for principal in [apiPrincipal, workerPrincipal, factoryPrincipal, bootstrapPrincipal]: {
-  name: guid(containerRegistry.id, principal, 'pull')
-  scope: containerRegistry
-  properties: {
-    principalId: principal
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
-  }
-}]
-output registry string = containerRegistry.properties.loginServer
 
 output storageName string = storage.name
 
