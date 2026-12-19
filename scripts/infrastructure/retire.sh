@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deletes the retired Python Container Apps service (cutover C4, design section 7).
-# The deploy workflow runs it right after the Bicep apply succeeded (timers on). Only
+# The deploy workflow runs it last, after the .NET deploy and its checks succeeded. Only
 # names in the fixed set below are accepted. The Python worker goes first (it
 # races the .NET timers), then the other apps and jobs, then their
 # environment (which also removes its ME_ group), then the registry. Idempotent.
@@ -10,7 +10,7 @@ list=${1:?usage: retire.sh <retire.json>}
 worker='^rg-tempo-westeurope-compute/Microsoft\.App/containerApps/tempo-westeurope-worker$'
 apps='^rg-tempo-westeurope-compute/Microsoft\.App/(containerApps|jobs)/tempo-westeurope-(api|factory|bootstrap)$'
 environment='^rg-tempo-westeurope-compute/Microsoft\.App/managedEnvironments/tempo-westeurope-environment$'
-registry='^rg-tempo-westeurope-data/Microsoft\.ContainerRegistry/registries/acrtempo[a-z0-9]+$'
+registry='^rg-tempo-westeurope-data/Microsoft\.ContainerRegistry/registries/acrtempoq3daeyp6j7wci$'
 names=$(jq -r '.[]' "$list")
 [[ -n "$names" ]] || { echo 'retire.sh: empty list' >&2; exit 1; }
 while IFS= read -r name; do

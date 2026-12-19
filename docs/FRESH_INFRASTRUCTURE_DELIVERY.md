@@ -107,7 +107,7 @@ main.bicep deploys the foundation and the two Flex Consumption apps; the promote
 .NET package (`backendBuildRunId`, `backendPackageSha256`) is deployed onto them
 (design section 6.3). There is no container registry or image. The retired Python
 Container Apps service is deleted once by `scripts/infrastructure/retire.sh`
-(`infra/certificates/retire.json`), right after the Bicep apply succeeds.
+(`infra/certificates/retire.json`), last, after the .NET deploy and its checks succeed.
 
 ## Enrollment name (`enroll.tempo.tinyrobotcompany.io`)
 
