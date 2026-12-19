@@ -30,7 +30,7 @@ var apps = [
   { name: 'device-api', hostId: 'tempo-device-api', container: 'deploy-device-api', maxInstances: 3, httpConcurrency: 16, identities: ['api'], runtime: 'api' }
   { name: 'worker', hostId: 'tempo-worker', container: 'deploy-worker', maxInstances: 1, httpConcurrency: 4, identities: ['worker', 'backup'], runtime: 'worker' }
 ]
-// Cutover C4: the worker's timers run (rollback: set them back to 'true').
+// Cutover C4a: the worker's timers run (rollback: set them back to 'true').
 var disabledTimers = {
   'AzureWebJobs.DnsLane.Disabled': 'false'
   'AzureWebJobs.DeviceLane.Disabled': 'false'

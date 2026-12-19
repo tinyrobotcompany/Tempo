@@ -37,11 +37,12 @@ check 'device-api holds only api; worker holds worker and backup' 'map(.identiti
 check 'each app runs as, and reaches host storage with, its own identity' 'map(.runtime) == ["api", "worker"] and all(.[]; .runtime as $r | .identities | index($r) != null)' "$apps"
 check 'no factory, bootstrap or restore identity on a site' '[.[].identities[]] | all(. != "factory" and . != "bootstrap" and . != "restore")' "$apps"
 check 'cutover C4: the .NET timers run' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "false", "AzureWebJobs.DeviceLane.Disabled": "false", "AzureWebJobs.RegistryBackup.Disabled": "false"}' "$functions"
-# Cutover C4: the Python worker scales to zero, so only the .NET timers process jobs (rollback: minReplicas 1).
+# Cutover C4a: the Python worker keeps running beside the .NET timers (safe: leases, ETags, next_attempt);
+# step C4b scales it to zero only after the .NET worker is seen processing jobs.
 compute=$(module compute)
 # Rollback independence (C4 review): the Python side must deploy even when the .NET module fails.
 jq -e '(.dependsOn // []) | index("functions") == null' <<<"$compute" >/dev/null || fail 'the Python rollback depends on the .NET functions module'
-jq -e '[.properties.template.resources | (if type == "object" then [.[]] else . end)[] | select(.type == "Microsoft.App/containerApps" and (.name | test("worker")))] | length == 1 and .[0].properties.template.scale == {"minReplicas": 0, "maxReplicas": 1}' <<<"$compute" >/dev/null || fail 'the Python worker is not scaled to zero'
+jq -e '[.properties.template.resources | (if type == "object" then [.[]] else . end)[] | select(.type == "Microsoft.App/containerApps" and (.name | test("worker")))] | length == 1 and .[0].properties.template.scale == {"minReplicas": 1, "maxReplicas": 1}' <<<"$compute" >/dev/null || fail 'the Python worker must keep running until C4b'
 check 'the device API gets no Key Vault or operator setting' '.properties.template.variables.deviceApiSettings == {}' "$functions"
 
 per_app='"[length(variables('"'"'apps'"'"'))]"'
