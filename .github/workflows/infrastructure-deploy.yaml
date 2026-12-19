@@ -105,11 +105,12 @@ jobs:
             --parameters @"$RUNNER_TEMP/alert.parameters.json" \
             --template-file build-host/infrastructure/template.json \
             --query properties.outputs -o json > build-host/infrastructure/outputs.json
-          bash scripts/infrastructure/verify.sh build-host/infrastructure/outputs.json
       # Cutover C4: the apply turned the .NET timers on (the promoted package is already live),
       # so the Python service goes now, before anything else can fail with both workers running.
       - name: Delete the retired Python service
         run: bash scripts/infrastructure/retire.sh infra/certificates/retire.json
+      - name: Verify the deployed resources
+        run: bash scripts/infrastructure/verify.sh build-host/infrastructure/outputs.json
       # Verifies the promoted package against backendPackageSha256 before deploying it.
       - name: Deploy the promoted backend package
         env:
