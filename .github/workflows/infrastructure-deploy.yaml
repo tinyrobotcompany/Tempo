@@ -53,6 +53,8 @@ jobs:
             --template-file build-host/infrastructure/template.json --result-format ResourceIdOnly --no-pretty-print -o json > build-host/infrastructure/preview.json
           jq -e ' .status == "Succeeded" and all(.changes[]; .changeType != "Delete")' build-host/infrastructure/preview.json
           jq -r '.changes[] | "\(.changeType): \(.resourceId)"' build-host/infrastructure/preview.json >> "$GITHUB_STEP_SUMMARY"
+          # Incremental deployments never delete; these are deleted by the apply job, last, after the .NET deploy.
+          jq -r '.[] | "Retire (deleted after the .NET deploy and its checks succeed): \(.)"' infra/certificates/retire.json >> "$GITHUB_STEP_SUMMARY"
           sha256sum build-host/infrastructure/template.json > build-host/infrastructure/template.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -103,12 +105,16 @@ jobs:
             --parameters @"$RUNNER_TEMP/alert.parameters.json" \
             --template-file build-host/infrastructure/template.json \
             --query properties.outputs -o json > build-host/infrastructure/outputs.json
-          bash scripts/infrastructure/verify.sh build-host/infrastructure/outputs.json
+      - name: Verify the deployed resources
+        run: bash scripts/infrastructure/verify.sh build-host/infrastructure/outputs.json
       # Verifies the promoted package against backendPackageSha256 before deploying it.
       - name: Deploy the promoted backend package
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/infrastructure/deploy-backend.sh build-host/infrastructure/outputs.json
+      # Cutover C4: the Python service is deleted last, once the .NET deploy and its checks passed.
+      - name: Delete the retired Python service
+        run: bash scripts/infrastructure/retire.sh infra/certificates/retire.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: success()
         with:

@@ -36,7 +36,12 @@ check 'device-api HTTP concurrency 16' '.[0].httpConcurrency == 16' "$apps"
 check 'device-api holds only api; worker holds worker and backup' 'map(.identities) == [["api"], ["worker", "backup"]]' "$apps"
 check 'each app runs as, and reaches host storage with, its own identity' 'map(.runtime) == ["api", "worker"] and all(.[]; .runtime as $r | .identities | index($r) != null)' "$apps"
 check 'no factory, bootstrap or restore identity on a site' '[.[].identities[]] | all(. != "factory" and . != "bootstrap" and . != "restore")' "$apps"
-check 'timers stay disabled until cutover C4' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "true", "AzureWebJobs.DeviceLane.Disabled": "true", "AzureWebJobs.RegistryBackup.Disabled": "true"}' "$functions"
+check 'cutover C4: the .NET timers run' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "false", "AzureWebJobs.DeviceLane.Disabled": "false", "AzureWebJobs.RegistryBackup.Disabled": "false"}' "$functions"
+# The Python Container Apps service is retired (scripts/infrastructure/retire.sh deletes it after
+# the .NET deploy succeeds): Bicep no longer manages it, its image or its registry.
+[[ -z "$(module compute)" ]] || fail 'the Python compute module is still deployed'
+jq -e '(.parameters | has("imageDigest") | not) and (.variables | has("deployCompute") | not)' "$template" >/dev/null || fail 'imageDigest or deployCompute still present'
+check 'no container registry or AcrPull grant' '[.properties.template.resources | (if type == "object" then [.[]] else . end)[] | select(.type == "Microsoft.ContainerRegistry/registries" or (.properties.roleDefinitionId? // "" | test("7f951dda-4ed3-4680-a7ca-43fe172d538d")))] | length == 0' "$data"
 check 'the device API gets no Key Vault or operator setting' '.properties.template.variables.deviceApiSettings == {}' "$functions"
 
 per_app='"[length(variables('"'"'apps'"'"'))]"'
@@ -65,8 +70,9 @@ done
 # free managed certificate. Binding first, then the certificate, then the SNI binding.
 jq -e '.variables.enrollHostName == "enroll.tempo.tinyrobotcompany.io"' "$template" >/dev/null || fail 'enroll host name is not enroll.tempo.tinyrobotcompany.io'
 check 'main passes the enroll host name to the apps' '.properties.parameters.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]"' "$functions"
-# Until cutover C5b devices keep the Container Apps URL; RELEASING.md builds firmware from this output.
-jq -e '.outputs.enrollmentUrl.value == "[if(variables('"'"'deployCompute'"'"'), format('"'"'https://{0}/v1/device'"'"', reference('"'"'compute'"'"').outputs.hostname.value), '"'"''"'"')]" and .outputs.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]" and .outputs.enrollDomain.value == "[parameters('"'"'enrollDomain'"'"')]"' "$template" >/dev/null || fail 'enrollmentUrl must stay on Container Apps until C5b; enrollHostName and enrollDomain outputs missing'
+# Cutover C5b: devices enroll on the .NET device API's stable name; RELEASING.md builds firmware from this output.
+jq -e '.outputs.enrollmentUrl.value == "[format('"'"'https://{0}/v1/device'"'"', variables('"'"'enrollHostName'"'"'))]" and .outputs.enrollHostName.value == "[variables('"'"'enrollHostName'"'"')]" and .outputs.enrollDomain.value == "[parameters('"'"'enrollDomain'"'"')]"' "$template" >/dev/null || fail 'enrollmentUrl is not the enroll name; enrollHostName and enrollDomain outputs missing'
+grep -qx 'CONFIG_TEMPO_ENROLLMENT_URL="https://enroll.tempo.tinyrobotcompany.io/v1/device"' "$root/firmware/sdkconfig.production" || fail 'the production firmware does not enroll on enroll.tempo.tinyrobotcompany.io'
 # One switch: issue (bind, issue, SNI), serve (only re-apply SNI with the existing certificate,
 # so a redeployment never takes TLS off), off (touch nothing: rollback, or no certificate).
 jq -e '.parameters.enrollDomain.type == "string" and .parameters.enrollDomain.allowedValues == ["off", "issue", "serve"] and .parameters.enrollDomain.defaultValue == "serve"' "$template" >/dev/null || fail 'enrollDomain is not off|issue|serve defaulting to serve (the certificate exists since 2026-12-17)'

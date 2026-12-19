@@ -101,15 +101,13 @@ failed eligible run while its commit remains current main; a stale run requires
 a new reviewed Bicep merge. Native GitHub path filters have a 300-file limit, so
 keep infrastructure changes focused.
 
-## Foundation, application image and activation
+## Foundation and backend package
 
-An empty `imageDigest` in main.bicep deploys the foundation only. The initial fresh
-registry must exist before the image can be built. The image delivery workflow
-builds the reviewed backend into that registry; its generated registry name must
-come from the `containerRegistry` deployment output, never a legacy literal.
-A subsequent reviewed Bicep change sets the exact 64-character image digest,
-which deploys the API, worker and jobs with that immutable image. Both stages use
-the same Azure environment. No placeholder or public sample image is deployed.
+main.bicep deploys the foundation and the two Flex Consumption apps; the promoted
+.NET package (`backendBuildRunId`, `backendPackageSha256`) is deployed onto them
+(design section 6.3). There is no container registry or image. The retired Python
+Container Apps service is deleted once by `scripts/infrastructure/retire.sh`
+(`infra/certificates/retire.json`), last, after the .NET deploy and its checks succeed.
 
 ## Enrollment name (`enroll.tempo.tinyrobotcompany.io`)
 
@@ -145,10 +143,12 @@ chain curl trusts.
   certificates renew themselves), so a failed or cancelled run never leaves
   devices on the default certificate. Set it by a reviewed PR as soon as the
   first `issue` deployment succeeds.
-- `off` leaves the name alone: to roll back, merge `off`, then remove the binding.
+- `off` leaves the name alone. Since cutover C4 production firmware enrolls only on
+  this name and the Python fallback is deleted, so `off` or removing the binding is
+  not a rollback: it stops every enrollment. Fix forward (redeploy a known-good package).
 
-A fresh environment starts again with `issue`. `enrollmentUrl` stays on the
-Container Apps API until cutover C5b; firmware never takes the enroll name from it.
+A fresh environment starts again with `issue`. `enrollmentUrl` is
+`https://enroll.tempo.tinyrobotcompany.io/v1/device`, the URL the production firmware uses.
 
 ## Operator environments (one-time setup)
 
@@ -162,6 +162,10 @@ reviewer and deployments limited to `main`:
 | Factory device registration | `tempo-factory` | client ID of `tempo-westeurope-factory` |
 | Certificate CA account bootstrap | `tempo-ca-bootstrap` | client ID of `tempo-westeurope-bootstrap` |
 | Device registry restore | `tempo-restore` | client ID of `tempo-westeurope-restore` |
+
+Each of the three environments also needs the variables `AZURE_SUBSCRIPTION_ID` and
+`AZURE_TENANT_ID` (the same values as in `tempo-infrastructure`): the workflows log in
+with them, and environment variables are not shared between environments.
 
 Each identity federates only with its own environment, and the worker accepts a
 step only with a single-use approval token minted by an approved run of that

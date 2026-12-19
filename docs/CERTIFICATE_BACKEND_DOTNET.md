@@ -999,14 +999,11 @@ not change, only the `CONFIG_TEMPO_ENROLLMENT_URL` value.
 | --- | --- | --- | --- |
 | C0 | Operator bootstrap re-run for the new delegable role. **Done 2026-11-29: Simon registered the `Microsoft.Insights` resource provider** (it had been NotRegistered, while `Microsoft.Web`, `Microsoft.Storage`, `Microsoft.Network` and `Microsoft.ManagedIdentity` were already Registered; AiC verified it read-only afterwards). The pipeline identity cannot register providers, and the `FunctionAppLogs` diagnostic settings are `Microsoft.Insights/diagnosticSettings`, so without that registration the deployment would have failed with `MissingSubscriptionRegistration`, as the #54 deploy did. PR 10 adds a preview-step check that fails early, naming the provider. Subnet, blob PE and H3 storage merged | Bootstrap outputs, `what-if`, `az provider show -n Microsoft.Insights` returns Registered | revert |
 | C1 | Flex plan and app deployed, package deployed. `AzureWebJobs.DnsLane.Disabled`, `…DeviceLane.Disabled` and `…RegistryBackup.Disabled` set to `true`. Python api, worker and jobs still serve | `verify.sh` probes, `FunctionAppLogs` rows arrive, timers listed. **Blocking:** the host-prefix and negative-access tests (section 1.4, "Blocking gate at C1") pass | revert the module |
-| C2 | Simon adds the CNAME, `asuid` TXT (and CAA if needed). The PR adds the host binding and managed certificate on device-api; once it is issued, a PR sets `enrollDomain` to `serve`, so later deployments never re-bind without TLS | `https://enroll.tempo…/health` with a trusted chain. Root present in `esp_crt_bundle` | merge `enrollDomain` `off`, then remove the binding. No firmware uses it yet |
+| C2 | Simon adds the CNAME, `asuid` TXT (and CAA if needed). The PR adds the host binding and managed certificate on device-api; once it is issued, a PR sets `enrollDomain` to `serve`, so later deployments never re-bind without TLS | `https://enroll.tempo…/health` with a trusted chain. Root present in `esp_crt_bundle` | before C4 only: merge `enrollDomain` `off`, then remove the binding. Since C4 firmware enrolls only on this name, so this is no longer a rollback |
 | C3 | Operator routes live. Simon runs CA bootstrap through the relay on staging (idempotent: reuses the account), then the factory smoke test with a test identity (decision 5) | `ca_account_ready ca=staging created=false`. Registry row present. Signed `status` to enroll returns 200 | the Python jobs still exist |
-| C4 | Worker timers enabled. Container Apps worker `minReplicas: 0`. The Container Apps API stays as an unused fallback until C6a; no device is enrolled on it | Issuance and address change for the C3 smoke-test identity | timers disabled, worker `minReplicas: 1` |
-| C5 | Soak for 24 hours (revised 2026-12-12: no device depends on the old service). Renewal is covered by the tests and first exercised by the prototype | no alerts, vectors green | as C4 |
-| C5b | **Firmware PR** sets `CONFIG_TEMPO_ENROLLMENT_URL=https://enroll.tempo.tinyrobotcompany.io/v1/device` in `sdkconfig.production`, before the lockdown, and only once `enrollDomain` is `serve` on main. No OTA release: no device runs the old URL | The signed production build contains the new URL. After C6b, the prototype's lockdown enrolls over it and its signed `status` arrives at `device-api` (`FunctionAppLogs`) | revert the PR before the lockdown |
-| C5c | **#58 PR** sets `acmeEnvironment=production`. Simon runs CA bootstrap through the relay on production, then the factory smoke test with a test identity. **Gate: the prototype lockdown starts only after this step is verified** | `ca_account_ready ca=production`. The test identity's certificate chains to the production Let's Encrypt root | revert the PR (back to staging). No device is locked yet, and the Python service still exists as a fallback until C6a |
-| C6a | **Delete-exception PR** (decision 6), described below. Only after C5, the C5b PR and a verified C5c | Simon approves the preview listing exactly these IDs | **Point of no return for Python**: afterwards, rollback means redeploying an earlier .NET package hash |
-| C6b | Follow-up PR removes the exception and the step. PRs 11a and 11b delete Python | preview shows no deletes | n/a |
+| C4 | **Revised 2026-12-19 (Simon): Python goes now, no soak.** One PR turns the worker timers on, points `sdkconfig.production` and the `enrollmentUrl` output at `https://enroll.tempo.tinyrobotcompany.io/v1/device` (was C5b), removes the compute module, `imageDigest`, the ACR and AcrPull from Bicep, and adds the delete step (was C6a): last, once the Bicep apply, `verify.sh` and the package deploy with its checks have succeeded, `scripts/infrastructure/retire.sh` deletes exactly the names in `infra/certificates/retire.json` (the Container Apps api, worker, factory and bootstrap jobs, their environment, then the ACR). Any earlier failure stops the job before anything is deleted; until then the two workers run in parallel, which is safe (section 5). The Python worker could not issue anyway (its account-URI check expects `/acct/`, Let's Encrypt returns `/acme/acct/`) | Preview lists the retired names. Issuance and address change for the C3 smoke-test identity | **Point of no return for Python**: rollback means redeploying an earlier .NET package hash |
+| C5c | **#58 PR** sets `acmeEnvironment=production`. Simon runs CA bootstrap through the relay on production, then the factory smoke test with a test identity. **Gate: the prototype lockdown starts only after this step is verified** | `ca_account_ready ca=production`. The test identity's certificate chains to the production Let's Encrypt root | revert the PR (back to staging). No device is locked yet |
+| C6b | Follow-up PR removes `retire.json`, the delete step, the `compute` subnet and the Python code (PRs 11a and 11b) | preview shows no deletes | n/a |
 | C7 | **Prototype lockdown and OTA gate** ([OTA.md](OTA.md#lockdown-and-ota-qualification-gate)). Simon locks the prototype (FACTORY_RUNBOOK.md, Development mode), proves USB re-flash of the signed build, then runs the OTA checklist with two published releases | Lockdown enrolls over the new URL (C5b). USB re-flash boots. OTA checklist steps 3, 4, 6 and 7 pass on the board (step 5: provider timeout by cutting Wi-Fi during a download; its crafted faults are host-tested), including power cuts. Results recorded in `docs/commissioning/p4-ota-qualification.md` | USB re-flash of a signed set built from current `main` with `secure-build.mjs` (anti-rollback refuses a lower secure version). If USB re-flash fails: stop, lock no other board |
 
 **Why deletes need a dedicated step.** `az deployment sub create` is
@@ -1014,24 +1011,21 @@ incremental, so deleting resources from Bicep does not remove them from Azure.
 The current preview gate (`all(.changes[]; .changeType != "Delete")`) therefore
 never sees them.
 
-C6a works like this:
+The C4 delete step works like this:
 
-- it adds `infra/certificates/retire.json`, which lists the exact resource IDs:
-  - `…-environment`, `…-api`, `…-worker`, `…-factory`, `…-bootstrap`;
-  - #56's jobs, and its storage account and endpoint, if merged;
-  - the ACR;
-  - the AcrPull role assignments;
-  - the `compute` subnet;
-- it adds a deploy-workflow step that:
-  - prints the list in the preview summary for Simon's approval;
-  - after `apply`, runs `az resource delete --ids` on exactly those IDs, in
-    dependency order (apps and jobs, then the environment, which also removes
-    the `ME_` group, then the subnet, then the ACR);
-  - fails on any ID outside the list;
-- a guard test checks that every ID in `retire.json` matches a fixed pattern
-  set, so nothing else can be listed.
+- `infra/certificates/retire.json` lists the exact names (resource group, type,
+  name; the subscription comes from the run): the Container Apps api and worker,
+  the factory and bootstrap jobs, their environment, and the ACR. The AcrPull
+  assignments go with the ACR; the `compute` subnet is removed in C6b, once the
+  environment no longer holds it;
+- the preview prints the list for Simon's approval;
+- last, after the Bicep apply, `verify.sh` and the package deploy succeed, `scripts/infrastructure/retire.sh`
+  refuses any name outside a fixed set, then deletes the worker, the other apps and jobs, then
+  the environment (which also removes the `ME_` group), then the ACR. It is
+  idempotent, and a failed lookup fails the run;
+- `.github/scripts/infrastructure-retire.test.sh` tests all of this.
 
-`acmeEnvironment=production` (#58) is step C5c: after the soak, before C6a deletes Python, and before the prototype lockdown.
+`acmeEnvironment=production` (#58) is step C5c, before the prototype lockdown.
 
 ## 8. Observability
 
@@ -1173,7 +1167,7 @@ PR carries its tests (Red, Green, Refactor) and a changeset where required.
 | 10 | `feat/infra-flex-function-app` | Subnet, H3 storage, blob PE, `functions.bicep`, delegable role, template guard test (C0 to C1) | about 40 KB | 8, 9, H3 decision |
 | 11 | `feat/infra-enroll-domain` | Host binding and managed certificate (C2) | about 5 KB | 10, DNS records |
 | 12 | `ci/operator-relay-workflows` | `certificate-account.yaml` and `.sh` rewrite, restore workflow, `factory-register.sh` and `.yaml` relay call (C3) | about 25 KB | 10, #59 merged |
-| 13 | `feat/infra-worker-cutover` | Timers on, Container Apps worker to zero (C4) | about 3 KB | 12 |
+| 13 | `feat/infra-worker-cutover` | Timers on (C4a); the Container Apps worker to zero follows in a separate PR (C4b) | about 3 KB | 12 |
 | 14 | `chore/infra-retire-container-apps` | `retire.json`, delete step and guard (C6a) | about 10 KB | C5 complete, C5b merged, C5c verified |
 | 15 | `chore/infra-remove-retire-step` | Remove the delete exception, `compute.bicep` and the AcrPull roles (C6b) | about 15 KB | 14 applied |
 | 16a | `refactor/remove-python-certificate-tests` | Delete Python tests, lockfiles, `lock_dependencies.py`, `test-certificates.sh`, the Python CI and audit steps | about 50 KB | 15 |

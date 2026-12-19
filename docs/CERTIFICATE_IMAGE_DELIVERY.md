@@ -3,8 +3,7 @@
 The .NET certificate backend ships as one immutable package, with no container
 registry (`docs/CERTIFICATE_BACKEND_DOTNET.md` §6.3). The workflow keeps its file and
 name, `certificate-image.yaml`, so the history stays. It no longer builds container
-images: the Container Apps service keeps the image already selected by `imageDigest`
-until it is retired.
+images; the Container Apps service and its registry are retired (cutover C4).
 
 ## Build (`certificate-image.yaml`, `scripts/certificate-image.sh`)
 

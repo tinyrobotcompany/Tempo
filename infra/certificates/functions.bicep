@@ -30,11 +30,11 @@ var apps = [
   { name: 'device-api', hostId: 'tempo-device-api', container: 'deploy-device-api', maxInstances: 3, httpConcurrency: 16, identities: ['api'], runtime: 'api' }
   { name: 'worker', hostId: 'tempo-worker', container: 'deploy-worker', maxInstances: 1, httpConcurrency: 4, identities: ['worker', 'backup'], runtime: 'worker' }
 ]
-// Cutover C1: the worker's timers stay off until step C4 turns them on.
+// Cutover C4a: the worker's timers run (rollback: set them back to 'true').
 var disabledTimers = {
-  'AzureWebJobs.DnsLane.Disabled': 'true'
-  'AzureWebJobs.DeviceLane.Disabled': 'true'
-  'AzureWebJobs.RegistryBackup.Disabled': 'true'
+  'AzureWebJobs.DnsLane.Disabled': 'false'
+  'AzureWebJobs.DeviceLane.Disabled': 'false'
+  'AzureWebJobs.RegistryBackup.Disabled': 'false'
 }
 var deviceApiSettings = {}
 var workerSettings = {
