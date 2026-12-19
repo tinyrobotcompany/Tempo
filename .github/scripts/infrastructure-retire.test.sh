@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests scripts/infrastructure/retire.sh with a mocked az: the retired Python service
-# is deleted only after the .NET deploy, only from the fixed name set, apps and jobs
+# is deleted only after the Bicep apply, only from the fixed name set, apps and jobs
 # before their environment, idempotently, and any lookup failure fails the run.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -58,12 +58,14 @@ echo '[]' > "$tmp/empty.json"
 ! MOCK_LIST_FAIL=1 run "$root/infra/certificates/retire.json" || fail 'a failed lookup passed'
 [[ -z $(deletes) ]] || fail 'deleted after a failed lookup'
 
-# The workflow deletes only after the .NET package deploy succeeded, in the same job,
-# and the preview lists what will be deleted for approval.
+# The Bicep apply turns the .NET timers on (the promoted package is already live), so the
+# Python service is deleted right after it, before anything else can fail and leave both
+# workers running; a failed apply stops the job before any delete. The preview lists it.
 workflow="$root/.github/workflows/infrastructure-deploy.yaml"
-backend=$(grep -n 'run: bash scripts/infrastructure/deploy-backend.sh' "$workflow" | cut -d: -f1)
+apply=$(grep -n 'bash scripts/infrastructure/verify.sh build-host/infrastructure/outputs.json' "$workflow" | cut -d: -f1)
 retire=$(grep -n 'run: bash scripts/infrastructure/retire.sh infra/certificates/retire.json' "$workflow" | cut -d: -f1)
-[[ -n "$backend" && -n "$retire" && "$retire" -gt "$backend" ]] || fail 'retire does not run after the backend deploy'
-! sed -n "$backend,$retire p" "$workflow" | grep -q 'if:\|continue-on-error' || fail 'a condition lets retire run without a successful deploy'
-grep -q 'Retire (deleted after the .NET deploy succeeds)' "$workflow" || fail 'the preview does not list the retired resources'
-echo 'PASS: retire deletes only the Python service, in order, after the .NET deploy, idempotently, failing closed'
+backend=$(grep -n 'run: bash scripts/infrastructure/deploy-backend.sh' "$workflow" | cut -d: -f1)
+[[ -n "$apply" && -n "$retire" && -n "$backend" && "$apply" -lt "$retire" && "$retire" -lt "$backend" ]] || fail 'retire does not run between the Bicep apply and the package deploy'
+! sed -n "$apply,$retire p" "$workflow" | grep -q 'if:\|continue-on-error' || fail 'a condition lets retire run without a successful apply'
+grep -q 'Retire (deleted after the Bicep apply succeeds)' "$workflow" || fail 'the preview does not list the retired resources'
+echo 'PASS: retire deletes only the Python service, in order, right after the Bicep apply, idempotently, failing closed'

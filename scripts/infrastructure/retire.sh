@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deletes the retired Python Container Apps service (cutover C4, design section 7).
-# The deploy workflow runs it only after the .NET package deploy succeeded. Only
+# The deploy workflow runs it right after the Bicep apply succeeded (timers on). Only
 # names in the fixed set below are accepted; apps and jobs go before their
 # environment (which also removes its ME_ group), then the registry. Idempotent.
 set -euo pipefail
