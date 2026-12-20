@@ -84,7 +84,7 @@ public sealed class JobProcessor(
         }
         catch (Exception exception) when (Failures.Caught(exception, cancellationToken))
         {
-            CertificateEvents.JobFailed(logger);
+            CertificateEvents.JobFailed(logger, exception);
             await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);
         }
     }

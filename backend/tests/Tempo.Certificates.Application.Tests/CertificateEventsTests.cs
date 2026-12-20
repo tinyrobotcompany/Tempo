@@ -9,7 +9,7 @@ public sealed class CertificateEventsTests
         var logger = new RecordingLogger();
 
         CertificateEvents.NonceCleanupFailed(logger, "worker");
-        CertificateEvents.JobFailed(logger);
+        CertificateEvents.JobFailed(logger, new TaskCanceledException("secret", new TimeoutException("secret")));
         CertificateEvents.JobInvalid(logger);
         CertificateEvents.JobLeaseLost(logger);
         CertificateEvents.JobSucceeded(logger, "address");
@@ -29,7 +29,7 @@ public sealed class CertificateEventsTests
         Assert.Equal(
             [
                 "nonce_cleanup_failed admission=worker",
-                "device_job_failed",
+                "device_job_failed error=TaskCanceledException<-TimeoutException",
                 "device_job_invalid",
                 "device_job_lease_lost",
                 "device_job_succeeded operation=address",
