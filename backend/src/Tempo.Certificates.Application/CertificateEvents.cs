@@ -15,8 +15,23 @@ public static partial class CertificateEvents
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "nonce_cleanup_failed admission={Admission}")]
     public static partial void NonceCleanupFailed(ILogger logger, string admission);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "device_job_failed")]
-    public static partial void JobFailed(ILogger logger);
+    /// <summary>Names the cause by exception type only, outermost first (for example
+    /// <c>TaskCanceledException&lt;-TimeoutException</c>): a message may hold private material.</summary>
+    public static void JobFailed(ILogger logger, Exception exception) => JobFailedEvent(logger, TypeChain(exception));
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "device_job_failed error={Error}")]
+    private static partial void JobFailedEvent(ILogger logger, string error);
+
+    private static string TypeChain(Exception exception)
+    {
+        var names = new List<string>();
+        for (Exception? current = exception; current is not null && names.Count < 4; current = current.InnerException)
+        {
+            names.Add(current.GetType().Name);
+        }
+
+        return string.Join("<-", names);
+    }
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "device_job_invalid")]
     public static partial void JobInvalid(ILogger logger);

@@ -35,12 +35,12 @@ public sealed class JobProcessorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("timeout")]
-    [InlineData("value")]
-    [InlineData("rejected")]
-    [InlineData("http-timeout")]
+    [InlineData("timeout", "TimeoutException")]
+    [InlineData("value", "ArgumentException")]
+    [InlineData("rejected", "RejectedRequestException")]
+    [InlineData("http-timeout", "TaskCanceledException<-TimeoutException")]
     [Trait("python", "test_service.py::test_failed_worker_retains_existing_certificate_and_schedules_retry")]
-    public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure)
+    public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure, string type)
     {
         SeedCertificateJob(row => row.Certificate = "still valid");
         Exception error = failure switch
@@ -59,7 +59,8 @@ public sealed class JobProcessorTests : IDisposable
         Assert.Equal(("pending", "still valid", "certificate_or_dns_unavailable", ""), (row.State, row.Certificate, row.Error, row.Lease));
         Assert.Equal(Now + 600, row.NextAttempt);
         Assert.Equal(Now + 600, row.RetryAfter);
-        Assert.Equal([(LogLevel.Warning, "device_job_failed")], logger.Lines);
+        // The type chain names the cause; the message, which may hold private material, never appears.
+        Assert.Equal([(LogLevel.Warning, "device_job_failed error=" + type)], logger.Lines);
     }
 
     [Fact]
