@@ -191,6 +191,26 @@ is removed afterwards, also on failure. The step is idempotent: re-run it after
 switching `acmeEnvironment` or rotating the DNS credential. The account key is
 reused, and the run reports whether the CA account was new or reused.
 
+### Production Let's Encrypt
+
+`acmeEnvironment` is `production`: the firmware trusts only the public ISRG roots,
+so devices reject staging certificates. Each CA has its own account URI
+(`acme-account-uri-staging`, `acme-account-uri-production`), so a bootstrap for
+one CA never changes the other. Order, so certificate jobs never run without an
+account:
+
+1. Check that `ACCEPTED_ACME_TERMS_URL` equals `meta.termsOfService` of
+   `https://acme-v02.api.letsencrypt.org/directory` (on 21 Dec 2026 both CAs gave
+   `https://letsencrypt.org/documents/LE-SA-v1.8-July-06-2026.pdf`).
+2. Run the bootstrap with `production` **before** the switch is deployed. The
+   staging worker does not read the production URI, so this changes nothing yet.
+3. Merge the switch, then approve preview (only the worker's `ACME_ENVIRONMENT`
+   changes) and apply.
+4. Verify with a fresh test identity (`scripts/test-device.mjs create`, then
+   **Factory device registration**): its certificate chains to ISRG Root X1 or X2.
+
+Rollback: revert the switch. The staging account URI is still in Key Vault.
+
 ## Device registry restore
 
 Start **Device registry restore** from `main` and approve it in `tempo-restore`.
@@ -199,8 +219,8 @@ that backup with the registry and writes nothing, unless `apply` is checked. The
 adds only the missing rows; it never overwrites or deletes one.
 
 ACME `staging` means test certificates, not an additional Azure environment. Live
-certificate issuance requires DNS credentials, CA account/terms setup and a
-reviewed change to production CA mode. These secrets are not workflow inputs or
+certificate issuance requires DNS credentials, CA account/terms setup and the
+production CA mode above. These secrets are not workflow inputs or
 Bicep outputs. Application startup, private access, issuance, renewal and actual
 phone/device acceptance must be verified before declaring HTTPS operational.
 
