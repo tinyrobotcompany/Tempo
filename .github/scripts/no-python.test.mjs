@@ -2,7 +2,7 @@
 // keep project Python from coming back.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +26,9 @@ test('the full suite runs no project Python', () => {
 
 // The Python certificate service was replaced by the .NET backend (cutover C6b) and deleted.
 test('the Python certificate service and everything that ran it are gone', () => {
-  assert.ok(!existsSync(path.join(ROOT, 'services')), 'services/ still exists');
-  assert.ok(!existsSync(path.join(ROOT, 'scripts/test-certificates.sh')), 'scripts/test-certificates.sh still exists');
+  // Tracked files only: ignored caches (__pycache__, .pytest_cache) survive a pull in old checkouts.
+  const tracked = execFileSync('git', ['ls-files', 'services', 'scripts/test-certificates.sh'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(tracked, '', 'the Python service or its test runner is still tracked');
   for (const file of ['.github/dependabot.yml', '.github/workflows/ci.yaml', '.github/workflows/security-audit.yaml', 'scripts/test-all.sh']) {
     assert.doesNotMatch(readFileSync(path.join(ROOT, file), 'utf8'), /services\/certificates|test-certificates|pip-audit|setup-python/, file);
   }
