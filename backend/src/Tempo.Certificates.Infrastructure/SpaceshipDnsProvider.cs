@@ -42,40 +42,25 @@ public sealed partial class SpaceshipDnsProvider(
     DnsCredentials credentials,
     Action authenticationFailed) : IDnsProvider
 {
-    private const int PageSize = 500;
-    private const int MaxRecordPages = 8;
-
     private readonly Uri endpoint = new("https://spaceship.dev/api/v1/dns/records/" + domain);
 
-    public async Task SetAddressAsync(string hostname, string address, CancellationToken cancellationToken)
+    /// <summary>
+    /// Adds the new A record, then deletes the one this service last published.
+    /// Spaceship has no exact-name query and its name order is not ordinal, so
+    /// the zone is never listed: the published address is the worker's own state.
+    /// </summary>
+    public async Task SetAddressAsync(string hostname, string address, string? previous, CancellationToken cancellationToken)
     {
         var label = Label(hostname);
         address = LanAddress.Validate(address);
-        var records = await RecordsAsync(label, cancellationToken).ConfigureAwait(false);
-        if (records.Any(record => Type(record) is not ("A" or "TXT")))
-        {
-            throw new InvalidOperationException("dns_record_conflict");
-        }
+        previous = string.IsNullOrEmpty(previous) ? null : LanAddress.Validate(previous);
 
         // Add before deleting, so a failed provider call keeps the old endpoint.
-        if (!records.Any(record => Type(record) == "A" && Address(record) == address))
+        await CallAsync(HttpMethod.Put, Put(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = address, ["ttl"] = 60 }), cancellationToken).ConfigureAwait(false);
+        if (previous is not null && previous != address)
         {
-            await CallAsync(HttpMethod.Put, Put(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = address, ["ttl"] = 60 }), cancellationToken).ConfigureAwait(false);
-        }
-
-        var old = records.Where(record => Type(record) == "A" && Address(record) != address)
-            .Select(record => (JsonNode)new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = Address(record) })
-            .ToArray();
-        if (old.Length > 0)
-        {
-            await CallAsync(HttpMethod.Delete, new JsonArray(old), cancellationToken).ConfigureAwait(false);
-        }
-
-        var current = await RecordsAsync(label, cancellationToken).ConfigureAwait(false);
-        if (current.Any(record => Type(record) is not ("A" or "TXT"))
-            || !current.Where(record => Type(record) == "A").Select(Address).SequenceEqual([address]))
-        {
-            throw new InvalidOperationException("dns_address_not_converged");
+            // 404: a retry after the first attempt deleted it but lost its checkpoint.
+            await CallAsync(HttpMethod.Delete, new JsonArray(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = previous }), cancellationToken, goneIsDone: true).ConfigureAwait(false);
         }
     }
 
@@ -96,80 +81,6 @@ public sealed partial class SpaceshipDnsProvider(
         return CallAsync(HttpMethod.Delete, new JsonArray(new JsonObject { ["type"] = "TXT", ["name"] = label, ["value"] = value }), cancellationToken);
     }
 
-    /// <summary>
-    /// The records named <paramref name="label"/>. Spaceship orders by name but has
-    /// no exact-name query, so this binary-searches sorted pages instead of
-    /// downloading the whole zone, and fails if the zone changes size meanwhile.
-    /// </summary>
-    internal async Task<List<JsonObject>> RecordsAsync(string label, CancellationToken cancellationToken)
-    {
-        var pages = new Dictionary<int, List<JsonObject>>();
-        long? total = null;
-
-        async Task<List<JsonObject>> Page(int index)
-        {
-            if (pages.TryGetValue(index, out var cached))
-            {
-                return cached;
-            }
-
-            var reply = await CallAsync(HttpMethod.Get, null, cancellationToken, $"?take={PageSize}&skip={index * PageSize}&orderBy=name").ConfigureAwait(false);
-            if (reply?["total"] is not JsonValue count || !count.TryGetValue<long>(out var size) || size is < 0 or > int.MaxValue
-                || reply["items"] is not JsonArray items)
-            {
-                throw new InvalidOperationException("dns_pagination_error");
-            }
-
-            if (total is not null && size != total)
-            {
-                throw new InvalidOperationException("dns_zone_changed_retry");
-            }
-
-            total = size;
-            var records = items.Select(item => item as JsonObject ?? throw new InvalidOperationException("dns_pagination_error")).ToList();
-            var names = records.Select(Name).ToList();
-            if (!names.SequenceEqual(names.Order(StringComparer.Ordinal)) || records.Count != Math.Min(PageSize, Math.Max(0, size - ((long)index * PageSize))))
-            {
-                throw new InvalidOperationException("dns_pagination_error");
-            }
-
-            pages[index] = records;
-            return records;
-        }
-
-        await Page(0).ConfigureAwait(false);
-        var pageCount = (int)((total!.Value + PageSize - 1) / PageSize);
-        label = label.ToLowerInvariant();
-        int low = 0, high = pageCount;
-        while (low < high)
-        {
-            var middle = (low + high) / 2;
-            var items = await Page(middle).ConfigureAwait(false);
-            if (string.CompareOrdinal(Name(items[^1]), label) < 0)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle;
-            }
-        }
-
-        var found = new List<JsonObject>();
-        // Bound pathological duplicate sets without imposing a fleet-size ceiling.
-        for (var index = low; index < Math.Min(pageCount, low + MaxRecordPages); index++)
-        {
-            var items = await Page(index).ConfigureAwait(false);
-            found.AddRange(items.Where(record => Name(record) == label));
-            if (string.CompareOrdinal(Name(items[^1]), label) > 0 || index == pageCount - 1)
-            {
-                return found;
-            }
-        }
-
-        return low == pageCount ? found : throw new InvalidOperationException("dns_record_set_too_large");
-    }
-
     private string Label(string hostname)
     {
         if (!DeviceName().IsMatch(hostname) || !hostname.EndsWith("." + suffix, StringComparison.Ordinal)
@@ -181,15 +92,12 @@ public sealed partial class SpaceshipDnsProvider(
         return hostname[..^(domain.Length + 1)];
     }
 
-    private async Task<JsonObject?> CallAsync(HttpMethod method, JsonNode? body, CancellationToken cancellationToken, string query = "")
+    private async Task CallAsync(HttpMethod method, JsonNode body, CancellationToken cancellationToken, bool goneIsDone = false)
     {
-        using var request = new HttpRequestMessage(method, endpoint + query);
+        using var request = new HttpRequestMessage(method, endpoint);
         request.Headers.Add("X-API-Key", credentials.Key);
         request.Headers.Add("X-API-Secret", credentials.Secret);
-        if (body is not null)
-        {
-            request.Content = JsonContent.Create(body);
-        }
+        request.Content = JsonContent.Create(body);
 
         using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -197,23 +105,15 @@ public sealed partial class SpaceshipDnsProvider(
             authenticationFailed();
         }
 
-        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NoContent))
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NoContent)
+            && !(goneIsDone && response.StatusCode == HttpStatusCode.NotFound))
         {
             throw new InvalidOperationException("dns_provider_error");
         }
-
-        return response.StatusCode == HttpStatusCode.OK
-            ? JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)) as JsonObject
-            : null;
     }
 
     private static JsonObject Put(JsonObject item) => new() { ["force"] = false, ["items"] = new JsonArray(item) };
 
-    private static string Name(JsonObject record) => ((string?)record["name"] ?? "").ToLowerInvariant();
-
-    private static string? Type(JsonObject record) => (string?)record["type"];
-
-    private static string? Address(JsonObject record) => (string?)record["address"];
 
     [GeneratedRegex(@"\Ad-[0-9a-f]{32}\.", RegexOptions.CultureInvariant)]
     private static partial Regex DeviceName();

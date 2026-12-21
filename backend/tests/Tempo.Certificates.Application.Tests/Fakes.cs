@@ -249,7 +249,7 @@ internal sealed class RecordingDns : IDnsProvider
 {
     public List<(string Hostname, string Value)> Removed { get; } = [];
 
-    public List<(string Hostname, string Address)> Addresses { get; } = [];
+    public List<(string Hostname, string Address, string? Previous)> Addresses { get; } = [];
 
     public Exception? Failure { get; set; }
 
@@ -267,9 +267,9 @@ internal sealed class RecordingDns : IDnsProvider
         return Task.CompletedTask;
     }
 
-    public Task SetAddressAsync(string hostname, string address, CancellationToken cancellationToken)
+    public Task SetAddressAsync(string hostname, string address, string? previous, CancellationToken cancellationToken)
     {
-        Addresses.Add((hostname, address));
+        Addresses.Add((hostname, address, previous));
         return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
     }
 }

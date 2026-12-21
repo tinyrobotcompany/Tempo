@@ -128,7 +128,7 @@ public sealed class JobProcessor(
         }
         else
         {
-            await dns.SetAddressAsync(row.Hostname, row.DesiredAddress!, cancellationToken).ConfigureAwait(false);
+            await dns.SetAddressAsync(row.Hostname, row.DesiredAddress!, row.Address, cancellationToken).ConfigureAwait(false);
         }
 
         await job.CheckpointAsync(
@@ -204,6 +204,11 @@ public sealed class JobProcessor(
                     return true;
                 case DeviceAction.Address:
                     LanAddress.Validate(row.DesiredAddress);
+                    if (!string.IsNullOrEmpty(row.Address))
+                    {
+                        LanAddress.Validate(row.Address);
+                    }
+
                     return true;
                 default:
                     return false;

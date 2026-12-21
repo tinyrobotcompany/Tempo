@@ -219,7 +219,7 @@ public sealed class AcmeIssuerTests
 
         public Task RemoveChallengeAsync(string hostname, string value, CancellationToken cancellationToken) => throw new InvalidOperationException("The issuer never cleans up.");
 
-        public Task SetAddressAsync(string hostname, string address, CancellationToken cancellationToken) => throw new InvalidOperationException("The issuer never sets addresses.");
+        public Task SetAddressAsync(string hostname, string address, string? previous, CancellationToken cancellationToken) => throw new InvalidOperationException("The issuer never sets addresses.");
     }
 
     private sealed class Probe(List<string> events, Func<int, bool> propagated) : ITxtProbe
