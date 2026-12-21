@@ -39,7 +39,7 @@ public sealed class JobProcessorTests : IDisposable
     [InlineData("value", "ArgumentException")]
     [InlineData("rejected", "RejectedRequestException")]
     [InlineData("http-timeout", "TaskCanceledException<-TimeoutException")]
-    [InlineData("own-code", "RejectedRequestException:invalid_device_id")]
+    [InlineData("known-code", "InvalidOperationException:dns_provider_error")]
     [InlineData("foreign-code", "InvalidOperationException")]
     [InlineData("ca-type", "AcmeProblemException")]
     [InlineData("missing", "SecretNotFoundException")]
@@ -47,26 +47,23 @@ public sealed class JobProcessorTests : IDisposable
     public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure, string type)
     {
         SeedCertificateJob(row => row.Certificate = "still valid");
-        Exception? error = failure switch
+        Exception error = failure switch
         {
             "timeout" => new TimeoutException("secret"),
             "value" => new ArgumentException("secret"),
             // HttpClient and the Azure SDK report their own timeouts as cancellation
             // while the run itself is not cancelled (local review of C4, 2026-12-18).
             "http-timeout" => new TaskCanceledException("secret", new TimeoutException()),
-            // Only a snake_case code thrown by the service's own code is shown: one from any
-            // other assembly (here the tests') may be data, such as a token (local review).
-            "own-code" => null,
+            // Only one of the service's known codes is shown; any other message, even one
+            // shaped like a code, may be data such as a token (local review).
+            "known-code" => new InvalidOperationException("dns_provider_error"),
             "foreign-code" => new InvalidOperationException("tok_live_ab12cd"),
-            // The CA supplies a problem type, so it is data even when thrown by our code (local review).
-            "ca-type" => new AcmeProblemException("acct_9f3a2b_c1") { Source = "Tempo.Certificates.Infrastructure" },
+            "ca-type" => new AcmeProblemException("acct_9f3a2b_c1"),
             "missing" => new SecretNotFoundException("private_name"),
             _ => new RejectedRequestException("secret"),
         };
 
-        await Process(error is null
-            ? new ScriptedIssuer(_ => { DeviceHostname.For("not-a-device-id", "tempo.example"); throw new InvalidOperationException(); })
-            : new ScriptedIssuer(_ => throw error));
+        await Process(new ScriptedIssuer(_ => throw error));
 
         var row = Device();
         Assert.Equal(("pending", "still valid", "certificate_or_dns_unavailable", ""), (row.State, row.Certificate, row.Error, row.Lease));

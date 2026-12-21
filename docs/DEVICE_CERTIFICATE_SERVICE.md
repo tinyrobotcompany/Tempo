@@ -131,7 +131,7 @@ burn eFuses during an ordinary update.
   | Event | Emitted when |
   | --- | --- |
   | `worker_cycle_failed` | a background worker cycle fails as a whole |
-  | `device_job_failed` | one certificate/DNS job attempt fails (retryable); `error=` names the exception types, outermost first, with a message only when it is a fixed snake_case code thrown by the service itself (`InvalidOperationException:dns_provider_error`) |
+  | `device_job_failed` | one certificate/DNS job attempt fails (retryable); `error=` names the exception types, outermost first, with a message only when it is exactly one of the service's known codes (`CertificateEvents.KnownCodes`, e.g. `InvalidOperationException:dns_provider_error`) |
   | `device_job_invalid` | a persisted job is invalid and stopped |
   | `nonce_cleanup_failed` | an expired-nonce sweep fails |
   | `nonce_cleanup_budget_reached` | a sweep hits its deletion cap |
