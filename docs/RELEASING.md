@@ -99,6 +99,8 @@ shasum -a 256 -c SHA256SUMS
 
 `--build-dir` and `--output` change those folders. Flashing and eFuse steps belong to the factory runbook.
 
+The release key's public half is pinned in `firmware/secure_boot_release_public.pem` (Secure Boot fingerprint `4641a339aafbc944ae7456fcf2f655461d3b5eabf37bde0a676559261a5f1a8b`, taken from the verified v0.12.0 factory set). The release workflow fails if it signs with any other key. Rotating the key means replacing this file in a reviewed PR.
+
 Every OTA release also publishes this signed set as `tempo-factory-flash.tar`, so the factory Mac downloads it instead of building it. The release workflow signs it with `SECURE_BOOT_SIGNING_KEY` and stages it only after the Secure Boot signature step has verified the images. `node scripts/secure-build.mjs check-config <sdkconfig>` checks any generated sdkconfig on its own.
 
 ## Initial activation

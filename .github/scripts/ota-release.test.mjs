@@ -74,6 +74,38 @@ test('the release publishes the signed USB factory flash set with its sdkconfig'
   assert.notEqual(bash(run, { cwd: root }).status, 0, 'a missing file fails the step');
 });
 
+// The release must be signed by the reviewed, committed release key, so the factory
+// lockdown can check a downloaded set against it instead of the set's own key copy.
+const PIN = 'firmware/secure_boot_release_public.pem';
+test('the pinned Secure Boot release key is an RSA-3072 public key only', () => {
+  const pem = readFileSync(path.join(ROOT, PIN), 'utf8');
+  assert.doesNotMatch(pem, /PRIVATE/);
+  const text = spawnSync('openssl', ['pkey', '-pubin', '-in', path.join(ROOT, PIN), '-noout', '-text'], { encoding: 'utf8' });
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /Public-Key: \(3072 bit\)/);
+});
+test('the release fails unless it was signed with the pinned key', (t) => {
+  const step = between(WORKFLOW, '- name: Check the signing key is the pinned release key', '- name: Stage the USB factory flash set');
+  assert.ok(WORKFLOW.indexOf('- name: Secure Boot sign and verify application') < WORKFLOW.indexOf('- name: Check the signing key is the pinned release key'));
+  const run = step.split('run: |')[1].split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
+  const root = scratch(t);
+  mkdirSync(path.join(root, 'build-host/secure-release'), { recursive: true });
+  mkdirSync(path.join(root, 'firmware'));
+  const key = (name) => {
+    const file = path.join(root, name);
+    assert.equal(spawnSync('openssl', ['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', file]).status, 0);
+    return file;
+  };
+  const publicOf = (priv, out) => assert.equal(spawnSync('openssl', ['pkey', '-in', priv, '-pubout', '-out', out]).status, 0);
+  const signing = key('signing.pem');
+  publicOf(signing, path.join(root, 'build-host/secure-release/secure_boot_public_key.pem'));
+  publicOf(signing, path.join(root, PIN));
+  const same = bash(run, { cwd: root });
+  assert.equal(same.status, 0, same.stderr);
+  publicOf(key('other.pem'), path.join(root, PIN));
+  assert.notEqual(bash(run, { cwd: root }).status, 0, 'another key fails the release');
+});
+
 test('draft assets reject missing, extra and stale content', (t) => {
   const root = scratch(t);
   const expected = path.join(root, 'expected');

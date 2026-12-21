@@ -61,7 +61,11 @@ You need:
   It holds the four signed images, `flash_args`, `secure_boot_public_key.pem`,
   `SHA256SUMS`, `SHA256SUMS.sig` and the build's signed `sdkconfig`. Pass
   `--build-dir build-host/factory-flash --signed-dir build-host/factory-flash`
-  to every lockdown command. (Building locally with
+  to every lockdown command, with `--signing-public-key firmware/secure_boot_release_public.pem`:
+  the release key's public half, reviewed and committed in this repository. Every
+  release is checked against it, so it is the release key reference for step 3.1.
+  Its Secure Boot fingerprint is
+  `4641a339aafbc944ae7456fcf2f655461d3b5eabf37bde0a676559261a5f1a8b`. (Building locally with
   `node scripts/secure-build.mjs build --signing-key …` still works and uses the
   default folders, but needs the private key on the Mac.)
 - Two Secure Boot **public** key files (`.pem`): the release key, and the
