@@ -59,14 +59,13 @@ test('the release publishes the signed USB factory flash set with its sdkconfig'
   assert.ok(WORKFLOW.indexOf('- name: Secure Boot sign and verify application') < WORKFLOW.indexOf('- name: Stage the USB factory flash set'),
     'staged only after the Secure Boot signature is verified');
   assert.ok(!step.includes('secrets.'), 'staging needs no secret');
+  assert.ok(!step.includes('firmware/build'), 'only the signed folder is packed, never an unsigned file');
   const run = step.split('run: |')[1].split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
   const root = scratch(t);
   mkdirSync(path.join(root, 'build-host/secure-release'), { recursive: true });
   mkdirSync(path.join(root, 'build-host/release'), { recursive: true });
-  mkdirSync(path.join(root, 'firmware/build'), { recursive: true });
-  for (const name of FACTORY_SET.slice(0, -1)) writeFileSync(path.join(root, 'build-host/secure-release', name), name);
+  for (const name of FACTORY_SET) writeFileSync(path.join(root, 'build-host/secure-release', name), name);
   writeFileSync(path.join(root, 'build-host/secure-release/stray.txt'), 'not part of the set');
-  writeFileSync(path.join(root, 'firmware/build/sdkconfig'), 'CONFIG_IDF_TARGET="esp32p4"\n');
   const staged = bash(run, { cwd: root });
   assert.equal(staged.status, 0, staged.stderr);
   const listed = bash('tar -tf build-host/release/tempo-factory-flash.tar', { cwd: root }).stdout.split('\n').filter(Boolean);

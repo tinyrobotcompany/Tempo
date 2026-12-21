@@ -247,7 +247,10 @@ test('signing proof with real espsecure and disposable keys', async (t) => {
     assert.equal(cli.status, 1);
     assert.match(cli.stderr, /outside the repository/);
     assert.deepEqual(readdirSync(output).sort(), ['SHA256SUMS', 'SHA256SUMS.sig', 'bootloader.bin', 'flash_args', 'ota_data_initial.bin',
-      'partition-table.bin', sb.PUBLIC_KEY, sb.APP].sort());
+      'partition-table.bin', 'sdkconfig', sb.PUBLIC_KEY, sb.APP].sort());
+    // The factory lockdown checks this sdkconfig, so it is part of the signed set.
+    assert.match(readFileSync(path.join(output, 'SHA256SUMS'), 'utf8'), /  sdkconfig\n/);
+    assert.equal(readFileSync(path.join(output, 'sdkconfig'), 'utf8'), readFileSync(path.join(build, 'sdkconfig'), 'utf8'));
     assert.equal(readFileSync(path.join(output, 'flash_args'), 'utf8'), '--flash-mode dio --flash-freq 80m --flash-size keep\n'
       + '0x2000 bootloader.bin\n0x10000 partition-table.bin\n0x17000 ota_data_initial.bin\n'
       + `0x20000 ${sb.APP}\n`);

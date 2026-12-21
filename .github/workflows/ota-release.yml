@@ -109,10 +109,9 @@ jobs:
           printf '%s\n' "$SECURE_BOOT_SIGNING_KEY" > "$signing_key"
           node scripts/secure-build.mjs sign --signing-key "$signing_key" --build-dir firmware/build --output build-host/secure-release
       # The signed set for the one-time USB flash at factory lockdown (docs/FACTORY_RUNBOOK.md),
-      # with the sdkconfig the lockdown checks, so no key is ever needed on the factory Mac.
+      # including the signed sdkconfig the lockdown checks, so no key is needed on the factory Mac.
       - name: Stage the USB factory flash set
         run: |
-          cp firmware/build/sdkconfig build-host/secure-release/sdkconfig
           tar -C build-host/secure-release -cf build-host/release/tempo-factory-flash.tar bootloader.bin partition-table.bin ota_data_initial.bin weather_station.bin flash_args secure_boot_public_key.pem SHA256SUMS SHA256SUMS.sig sdkconfig
       - name: Sign and verify release manifest
         env:

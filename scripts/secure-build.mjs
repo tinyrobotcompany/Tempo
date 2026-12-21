@@ -228,14 +228,15 @@ export function signBuild(build, key, output, { root = ROOT, tool, signAndProve:
     throw new Error('Application secure version does not match the production profile');
   }
   mkdirSync(output, { recursive: true });
-  const names = ['bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin', APP, PUBLIC_KEY, 'flash_args'];
+  // sdkconfig is signed too: the factory lockdown refuses a build by its settings.
+  const names = ['bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin', APP, PUBLIC_KEY, 'flash_args', 'sdkconfig'];
   for (const name of [...names, 'SHA256SUMS', 'SHA256SUMS.sig']) { // A failed run must not leave an earlier signed set behind.
     try { unlinkSync(path.join(output, name)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   const espsecureTool = tool ?? espsecure();
   sign(espsecureTool, path.join(build, APP), signingKey, path.join(output, APP));
   sign(espsecureTool, path.join(build, 'bootloader/bootloader.bin'), signingKey, path.join(output, 'bootloader.bin'));
-  for (const name of ['partition_table/partition-table.bin', 'ota_data_initial.bin']) {
+  for (const name of ['partition_table/partition-table.bin', 'ota_data_initial.bin', 'sdkconfig']) {
     copyFileSync(path.join(build, name), path.join(output, path.basename(name)));
   }
   must(espsecureTool, 'extract-public-key', '--version', '2', '--keyfile', signingKey, path.join(output, PUBLIC_KEY));

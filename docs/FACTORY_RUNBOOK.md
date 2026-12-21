@@ -59,7 +59,7 @@ You need:
   Download the latest release's set into one folder:
   `gh release download --pattern tempo-factory-flash.tar --dir build-host/factory-flash && tar -xf build-host/factory-flash/tempo-factory-flash.tar -C build-host/factory-flash`.
   It holds the four signed images, `flash_args`, `secure_boot_public_key.pem`,
-  `SHA256SUMS`, `SHA256SUMS.sig` and the build's `sdkconfig`. Pass
+  `SHA256SUMS`, `SHA256SUMS.sig` and the build's signed `sdkconfig`. Pass
   `--build-dir build-host/factory-flash --signed-dir build-host/factory-flash`
   to every lockdown command. (Building locally with
   `node scripts/secure-build.mjs build --signing-key …` still works and uses the
@@ -91,8 +91,9 @@ encrypted `nvs_keys` at `0x1A000`, and app at `0x20000`.
    (SHA-256, salt 32) signature of `SHA256SUMS` by your `--signing-public-key`.
    This is checked with `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify ...`,
    never with the key copy inside the folder. Only then is every file listed
-   in `SHA256SUMS` checked. The set is the four images, `flash_args` and
-   `secure_boot_public_key.pem`.
+   in `SHA256SUMS` checked. The set is the four images, `flash_args`,
+   `secure_boot_public_key.pem` and the build's `sdkconfig`; the `sdkconfig`
+   checked in item 1 must be that signed copy.
    `--signing-public-key` must be the same key as `secure_boot_public_key.pem`,
    and the bootloader and app must verify against it.
    `secure_boot_public_key.pem` comes from the folder being checked, so it is

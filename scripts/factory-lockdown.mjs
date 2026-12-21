@@ -52,7 +52,7 @@ const FACTORY_FORBIDDEN = ['CONFIG_SECURE_DISABLE_ROM_DL_MODE', 'CONFIG_SECURE_E
 const SIGNED_SET = ['bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin', 'weather_station.bin'];
 const PUBLIC_KEY = 'secure_boot_public_key.pem';
 // Everything scripts/secure-build.mjs sign writes into the signed folder.
-const SIGNED_FILES = [...SIGNED_SET, PUBLIC_KEY, 'flash_args'];
+const SIGNED_FILES = [...SIGNED_SET, PUBLIC_KEY, 'flash_args', 'sdkconfig'];
 const PEM = '-----BEGIN PUBLIC KEY-----\\n(?:[A-Za-z0-9+/=]{1,64}\\n){2,12}-----END PUBLIC KEY-----\\n?';
 const IDENTITY_RE = new RegExp('Manufacturing PUBLIC identity for ([0-9a-f]{32}):\\s*\\n(' + PEM + ')', 'g');
 const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
@@ -212,6 +212,10 @@ function checkBuild(args, profile) {
     if (sha256(fs.readFileSync(path.join(signed, name))) !== want) {
       throw new Refused(`${name} does not match SHA256SUMS; rebuild the signed set.`);
     }
+  }
+  // The sdkconfig checked above must be the one this release signed, not another build's.
+  if (sha256(fs.readFileSync(sdkconfig)) !== listed.sdkconfig) {
+    throw new Refused(`${sdkconfig} is not the sdkconfig this signed set was built with.`);
   }
   if (der(fs.readFileSync(args.signingPublicKey)) !== der(fs.readFileSync(path.join(signed, PUBLIC_KEY)))) {
     throw new Refused(`--signing-public-key is not the key that signed this release (${PUBLIC_KEY}).`);
