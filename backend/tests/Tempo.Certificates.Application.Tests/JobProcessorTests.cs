@@ -117,6 +117,8 @@ public sealed class JobProcessorTests : IDisposable
     [InlineData("invalid csr")]
     [InlineData("missing csr")]
     [InlineData("public address")]
+    [InlineData("public published address")]
+    [InlineData("public unconfirmed address")]
     [InlineData("unknown operation")]
     [InlineData("empty job id")]
     [Trait("python", "test_service.py::test_invalid_persisted_job_is_terminal_before_provider_or_quota")]
@@ -130,6 +132,8 @@ public sealed class JobProcessorTests : IDisposable
                 case "invalid csr": row.Csr = "invalid secret CSR"; break;
                 case "missing csr": row.Csr = null; break;
                 case "public address": (row.Operation, row.DesiredAddress) = ("address", "8.8.8.8"); break;
+                case "public published address": (row.Operation, row.DesiredAddress, row.Address) = ("address", "192.168.1.34", "8.8.8.8"); break;
+                case "public unconfirmed address": (row.Operation, row.DesiredAddress, row.PublishedAddresses) = ("address", "192.168.1.34", "192.168.1.33 8.8.8.8"); break;
                 case "unknown operation": row.Operation = "unknown"; break;
                 default: row.JobId = ""; break;
             }
@@ -255,19 +259,37 @@ public sealed class JobProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task An_address_job_sets_the_record_and_never_contacts_the_ca()
+    public async Task An_address_job_replaces_the_published_record_and_never_contacts_the_ca()
     {
-        SeedAddressJob();
+        SeedAddressJob(row => row.Address = "192.168.1.33");
         var issuer = ScriptedIssuer.Unreachable();
 
         await Process(issuer, DeviceLane.Dns);
 
         var row = store.Row(device.Id, DeviceLane.Dns)!;
-        Assert.Equal(("ready", "192.168.1.34", Now + 60), (row.State, row.Address, row.RetryAfter));
-        Assert.Equal([(device.Hostname, "192.168.1.34")], dns.Addresses);
+        Assert.Equal(("ready", "192.168.1.34", "", Now + 60), (row.State, row.Address, row.PublishedAddresses, row.RetryAfter));
+        Assert.Equal([(device.Hostname, "192.168.1.34", "192.168.1.33")], dns.Addresses);
         Assert.Null(row.Csr);
         Assert.Equal(0, issuer.Orders);
         Assert.Equal([(LogLevel.Information, "device_job_succeeded operation=address")], logger.Lines);
+    }
+
+    [Fact]
+    public async Task Every_address_an_unfinished_job_may_have_published_is_deleted_by_the_next_one()
+    {
+        // Attempt 1 may have published .34 before failing; the device then moves to .35.
+        SeedAddressJob(row => row.Address = "192.168.1.33");
+        dns.Failure = new InvalidOperationException("dns_provider_error");
+        await Process(ScriptedIssuer.Unreachable(), DeviceLane.Dns);
+        Assert.Equal("192.168.1.33 192.168.1.34", store.Row(device.Id, DeviceLane.Dns)!.PublishedAddresses);
+
+        dns.Failure = null;
+        SeedAddressJob(row => row.DesiredAddress = "192.168.1.35");
+        await Process(ScriptedIssuer.Unreachable(), DeviceLane.Dns);
+
+        var row = store.Row(device.Id, DeviceLane.Dns)!;
+        Assert.Equal((device.Hostname, "192.168.1.35", "192.168.1.33 192.168.1.34"), dns.Addresses[^1]);
+        Assert.Equal(("ready", "192.168.1.35", ""), (row.State, row.Address, row.PublishedAddresses));
     }
 
     [Fact]
@@ -501,11 +523,12 @@ public sealed class JobProcessorTests : IDisposable
             change?.Invoke(row);
         });
 
-    private void SeedAddressJob() =>
+    private void SeedAddressJob(Action<DeviceRow>? change = null) =>
         store.Update(device.Id, DeviceLane.Dns, row =>
         {
             (row.State, row.Operation, row.Attempts, row.NextAttempt) = ("pending", "address", 0, Now);
             (row.JobId, row.Error, row.DesiredAddress) = ("job-2", "", "192.168.1.34");
+            change?.Invoke(row);
         });
 
     private DeviceRow Device() => store.Row(device.Id, DeviceLane.Device)!;

@@ -14,9 +14,12 @@ public sealed class SpaceshipDnsProviderTests
     private readonly FakeSpaceship api = new();
     private int invalidated;
 
+    private const string Put = """{"force":false,"items":[{"type":"A","name":"d-0123456789abcdef0123456789abcdef.tempo","address":"192.168.1.34","ttl":60}]}""";
+    private const string DeleteOld = """[{"type":"A","name":"d-0123456789abcdef0123456789abcdef.tempo","address":"192.168.1.33"}]""";
+
     [Fact]
     [Trait("python", "test_service.py::test_dns_only_changes_exact_device_record")]
-    public async Task Only_the_devices_own_record_changes()
+    public async Task A_new_address_is_put_before_the_previous_one_is_deleted()
     {
         api.Records.AddRange([
             FakeSpaceship.Record("@", "A", "203.0.113.1"),
@@ -24,59 +27,82 @@ public sealed class SpaceshipDnsProviderTests
             FakeSpaceship.Record(Label, "A", "192.168.1.33"),
         ]);
 
-        await Provider().SetAddressAsync(Hostname, "192.168.1.34", Token);
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token);
 
-        Assert.Equal(["GET", "PUT", "DELETE", "GET"], api.Methods);
-        Assert.Equal("""{"force":false,"items":[{"type":"A","name":"d-0123456789abcdef0123456789abcdef.tempo","address":"192.168.1.34","ttl":60}]}""", api.Calls[1].Body);
-        Assert.Equal("""[{"type":"A","name":"d-0123456789abcdef0123456789abcdef.tempo","address":"192.168.1.33"}]""", api.Calls[2].Body);
+        Assert.Equal(["PUT", "DELETE"], api.Methods);
+        Assert.Equal([Put, DeleteOld], api.Calls.Select(call => call.Body));
         Assert.All(api.Calls, call => Assert.Equal(("key", "secret"), (call.Key, call.Secret)));
-        Assert.Equal(3, api.Records.Count);
-        await Assert.ThrowsAsync<ArgumentException>(() => Provider().SetAddressAsync("www." + Domain, "192.168.1.34", Token));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [Trait("python", "test_service.py::test_dns_existing_address_does_not_add_duplicate")]
-    public async Task An_existing_address_is_not_added_twice(bool stale)
-    {
-        var desired = FakeSpaceship.Record(Label, "A", "192.168.1.34");
-        var old = FakeSpaceship.Record(Label, "A", "192.168.1.33");
-        api.Snapshots = new([stale ? [desired, old] : [desired], [desired.DeepClone().AsObject()]]);
-
-        await Provider().SetAddressAsync(Hostname, "192.168.1.34", Token);
-
-        Assert.Equal(stale ? ["DELETE"] : [], api.Mutations);
+        Assert.Equal(
+            ["@ A 203.0.113.1", "www CNAME ", Label + " A 192.168.1.34"],
+            api.Records.Select(record => $"{record["name"]} {record["type"]} {record["address"]}"));
     }
 
     [Theory]
     [InlineData("")]
-    [InlineData("192.168.1.33")]
-    [InlineData("192.168.1.34,192.168.1.34")]
-    [InlineData("192.168.1.34,192.168.1.33")]
-    [Trait("python", "test_service.py::test_dns_does_not_report_success_before_convergence")]
-    public async Task Success_is_reported_only_after_convergence(string after)
+    [InlineData("192.168.1.34")]
+    public async Task Without_another_published_address_only_the_new_record_is_put(string stale)
     {
-        var addresses = after.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        api.Snapshots = new([[], [.. addresses.Select(address => FakeSpaceship.Record(Label, "A", address))]]);
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", stale.Split(' ', StringSplitOptions.RemoveEmptyEntries), Token);
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", Token));
-        Assert.Equal("dns_address_not_converged", failure.Message);
+        Assert.Equal([Put], api.Calls.Select(call => call.Body));
     }
 
     [Fact]
-    public async Task Another_record_type_at_the_devices_name_is_a_conflict()
+    public async Task Every_stale_address_is_deleted_after_the_put()
     {
-        api.Records.Add(new JsonObject { ["name"] = Label, ["type"] = "CNAME", ["cname"] = "example.com" });
+        api.Records.AddRange([FakeSpaceship.Record(Label, "A", "192.168.1.33"), FakeSpaceship.Record(Label, "A", "192.168.1.35")]);
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", Token));
-        Assert.Equal("dns_record_conflict", failure.Message);
-        Assert.Empty(api.Mutations);
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33", "192.168.1.34", "192.168.1.35"], Token);
+
+        Assert.Equal(["PUT", "DELETE", "DELETE"], api.Methods);
+        Assert.Equal([Label + " A 192.168.1.34"], api.Records.Select(record => $"{record["name"]} {record["type"]} {record["address"]}"));
     }
 
     [Fact]
-    public async Task A_public_address_is_refused_before_any_call() =>
-        await Assert.ThrowsAsync<Tempo.Certificates.Domain.RejectedRequestException>(() => Provider().SetAddressAsync(Hostname, "8.8.8.8", Token));
+    public async Task A_retry_after_a_completed_attempt_puts_again_and_finds_the_old_record_gone()
+    {
+        // The first attempt published .34 and deleted .33, then lost its checkpoint.
+        api.Records.Add(FakeSpaceship.Record(Label, "A", "192.168.1.34"));
+
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token);
+
+        Assert.Equal(["PUT", "DELETE"], api.Methods);
+        Assert.Equal([Label + " A 192.168.1.34"], api.Records.Select(record => $"{record["name"]} {record["type"]} {record["address"]}"));
+    }
+
+    [Fact]
+    public async Task A_failed_put_keeps_the_previous_record()
+    {
+        api.Status = HttpStatusCode.UnprocessableEntity;
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token));
+
+        Assert.Equal("dns_provider_error", failure.Message);
+        Assert.Equal(["PUT"], api.Methods);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task A_failed_delete_is_a_provider_error(HttpStatusCode status)
+    {
+        api.DeleteStatus = status;
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token));
+
+        Assert.Equal("dns_provider_error", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("8.8.8.8", "")]
+    [InlineData("192.168.1.34", "192.168.1.33 8.8.8.8")]
+    public async Task A_public_address_is_refused_before_any_call(string address, string stale)
+    {
+        await Assert.ThrowsAsync<Tempo.Certificates.Domain.RejectedRequestException>(() => Provider().SetAddressAsync(Hostname, address, stale.Split(' ', StringSplitOptions.RemoveEmptyEntries), Token));
+        Assert.Empty(api.Calls);
+    }
 
     [Theory]
     [InlineData("d-0123456789abcdef0123456789abcdef.waveform.tinyrobotcompany.io")]
@@ -85,82 +111,10 @@ public sealed class SpaceshipDnsProviderTests
     [Trait("python", "test_backend_guards.py::test_dns_cannot_mutate_another_product_namespace")]
     public async Task Names_outside_the_device_namespace_are_refused(string name)
     {
-        await Assert.ThrowsAsync<ArgumentException>(() => Provider().SetAddressAsync(name, "192.168.1.34", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => Provider().SetAddressAsync(name, "192.168.1.34", ["192.168.1.33"], Token));
         await Assert.ThrowsAsync<ArgumentException>(() => Provider().PutChallengeAsync(name, new string('a', 43), Token));
         await Assert.ThrowsAsync<ArgumentException>(() => Provider().RemoveChallengeAsync(name, new string('a', 43), Token));
         Assert.Empty(api.Calls);
-    }
-
-    [Fact]
-    [Trait("python", "test_backend_guards.py::test_dns_large_zone_lookup_uses_bounded_sorted_pages")]
-    public async Task A_large_zone_is_searched_with_a_few_sorted_pages()
-    {
-        api.Records.AddRange(Enumerable.Range(0, 11000).Select(index => FakeSpaceship.Record($"a{index:000000}", "TXT")));
-        api.Records.Add(FakeSpaceship.Record(Label, "A", "192.168.1.2"));
-        api.Records.AddRange(Enumerable.Range(0, 11000).Select(index => FakeSpaceship.Record($"z{index:000000}", "TXT")));
-
-        var records = await Provider().RecordsAsync(Label, Token);
-
-        Assert.Equal(FakeSpaceship.Record(Label, "A", "192.168.1.2").ToJsonString(), Assert.Single(records).ToJsonString());
-        Assert.True(api.Calls.Count < 12);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("a000")]
-    [InlineData("middle")]
-    [InlineData("z999")]
-    [InlineData("zzzz")]
-    [Trait("python", "test_backend_guards.py::test_dns_sorted_lookup_handles_empty_missing_and_page_boundaries")]
-    public async Task Lookups_handle_empty_zones_missing_names_and_page_boundaries(string label)
-    {
-        Assert.Empty(await Provider().RecordsAsync(label, Token));
-
-        api.Records.AddRange(Enumerable.Range(0, 499).Select(index => FakeSpaceship.Record($"a{index:000}", "TXT")));
-        api.Records.AddRange([FakeSpaceship.Record("middle", "TXT"), FakeSpaceship.Record("middle", "A")]);
-        api.Records.AddRange(Enumerable.Range(0, 500).Select(index => FakeSpaceship.Record($"z{index:000}", "TXT")));
-
-        var records = await Provider().RecordsAsync(label, Token);
-
-        Assert.Equal(api.Records.Count(record => (string)record["name"]! == label), records.Count);
-    }
-
-    [Fact]
-    [Trait("python", "test_backend_guards.py::test_dns_zone_size_change_fails_for_retry")]
-    public async Task A_zone_that_changes_size_while_paging_fails_for_a_retry()
-    {
-        api.Pages = skip => Page(1000 + (skip > 0 ? 1 : 0), Enumerable.Range(skip, 500).Select(index => $"{index:0000}"));
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().RecordsAsync("0900", Token));
-        Assert.Equal("dns_zone_changed_retry", failure.Message);
-    }
-
-    [Theory]
-    [InlineData("unsorted")]
-    [InlineData("short page")]
-    [InlineData("negative total")]
-    [InlineData("text total")]
-    public async Task A_malformed_page_is_a_pagination_error(string fault)
-    {
-        api.Pages = _ => fault switch
-        {
-            "unsorted" => Page(2, ["b", "a"]),
-            "short page" => Page(3, ["a", "b"]),
-            "negative total" => Page(-1, []),
-            _ => new JsonObject { ["total"] = "2", ["items"] = new JsonArray() },
-        };
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().RecordsAsync("a", Token));
-        Assert.Equal("dns_pagination_error", failure.Message);
-    }
-
-    [Fact]
-    public async Task A_record_set_spanning_more_than_eight_pages_is_refused()
-    {
-        api.Records.AddRange(Enumerable.Range(0, 4600).Select(_ => FakeSpaceship.Record("same", "TXT")));
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().RecordsAsync("same", Token));
-        Assert.Equal("dns_record_set_too_large", failure.Message);
     }
 
     [Theory]
@@ -200,11 +154,6 @@ public sealed class SpaceshipDnsProviderTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static JsonObject Page(int total, IEnumerable<string> names) => new()
-    {
-        ["total"] = total,
-        ["items"] = new JsonArray([.. names.Select(name => (JsonNode)FakeSpaceship.Record(name, "TXT"))]),
-    };
 
     private SpaceshipDnsProvider Provider() =>
         (SpaceshipDnsProvider)new SpaceshipDnsProviderFactory(new HttpClient(api), Domain, Suffix)

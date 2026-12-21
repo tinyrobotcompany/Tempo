@@ -308,6 +308,22 @@ public sealed class DeviceRequestHandlerTests : IDisposable
         Assert.Null(store.Row(device.Id, DeviceLane.Dns)!.Csr);
     }
 
+    [Fact]
+    public async Task The_current_address_starts_a_job_while_an_earlier_publish_is_unfinished()
+    {
+        await Handle(device.Signed());
+        await Handle(device.Signed("address", [("address", "192.168.1.34")]));
+        store.Update(device.Id, DeviceLane.Dns, row =>
+        {
+            (row.State, row.Address, row.PublishedAddresses, row.RetryAfter) = ("error", "192.168.1.34", "192.168.1.34 192.168.1.35", 0);
+        });
+
+        var reply = await Handle(device.Signed("address", [("address", "192.168.1.34")]));
+
+        Assert.Equal(202, reply.Status);
+        Assert.Equal(("pending", "192.168.1.34"), (store.Row(device.Id, DeviceLane.Dns)!.State, store.Row(device.Id, DeviceLane.Dns)!.DesiredAddress));
+    }
+
     private DeviceRow Device() => store.Row(device.Id, DeviceLane.Device)!;
 
     private static string Nonce(byte[] body) =>

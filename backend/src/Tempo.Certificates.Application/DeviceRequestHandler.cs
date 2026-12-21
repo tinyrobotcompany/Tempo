@@ -94,7 +94,8 @@ public sealed class DeviceRequestHandler(IDeviceStateStore store, string suffix,
             return Status(row, dns: null);
         }
 
-        if (action == DeviceAction.Address && address == row.Address)
+        // An unfinished publish may have left other records: run the job to clean them up.
+        if (action == DeviceAction.Address && address == row.Address && string.IsNullOrEmpty(row.PublishedAddresses))
         {
             var device = await store.GetAsync(request.DeviceId, DeviceLane.Device, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The device registration disappeared during the request.");

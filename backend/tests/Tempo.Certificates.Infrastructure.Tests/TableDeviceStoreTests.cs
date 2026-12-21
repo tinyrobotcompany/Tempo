@@ -150,6 +150,19 @@ public sealed class TableDeviceStoreTests(Azurite azurite)
     }
 
     [Fact]
+    public async Task Addresses_an_unfinished_job_may_have_published_are_stored()
+    {
+        var store = await Store();
+        var row = (await store.GetAsync(Id, DeviceLane.Dns, Token))!;
+        row.PublishedAddresses = "192.168.1.33 192.168.1.34";
+        Assert.True(await store.ReplaceAsync(row, Token));
+
+        var written = (await state.GetEntityAsync<TableEntity>(Id, DeviceLane.Dns, cancellationToken: Token)).Value;
+        Assert.Equal("192.168.1.33 192.168.1.34", written["published_addresses"]);
+        Assert.Equal("192.168.1.33 192.168.1.34", (await store.GetAsync(Id, DeviceLane.Dns, Token))!.PublishedAddresses);
+    }
+
+    [Fact]
     public async Task Times_beyond_int32_are_written_as_int64_and_read_back()
     {
         var store = await Store();
