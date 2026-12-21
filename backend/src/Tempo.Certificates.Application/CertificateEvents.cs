@@ -17,9 +17,9 @@ public static partial class CertificateEvents
     public static partial void NonceCleanupFailed(ILogger logger, string admission);
 
     /// <summary>Names the cause by exception type, outermost first (for example
-    /// <c>TaskCanceledException&lt;-TimeoutException</c>). A message is shown only when it is one of
-    /// our fixed snake_case codes (<c>InvalidOperationException:dns_provider_error</c>): any other
-    /// message may hold private material.</summary>
+    /// <c>TaskCanceledException&lt;-TimeoutException</c>). A message is shown only when it is a fixed
+    /// snake_case code thrown by the service's own code (<c>InvalidOperationException:dns_provider_error</c>):
+    /// any other message, including one from a library, may hold private material.</summary>
     public static void JobFailed(ILogger logger, Exception exception) => JobFailedEvent(logger, TypeChain(exception));
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "device_job_failed error={Error}")]
@@ -28,12 +28,18 @@ public static partial class CertificateEvents
     [GeneratedRegex("^[a-z0-9]+(?:_[a-z0-9]+)+\\z")]
     private static partial Regex Code();
 
+    // Source is the assembly of the method that threw, where our codes are literals.
+    private static bool IsOwnCode(Exception exception) =>
+        exception.Source is "Tempo.Certificates.Domain" or "Tempo.Certificates.Application" or "Tempo.Certificates.Infrastructure"
+        && exception.Message.Length <= 64
+        && Code().IsMatch(exception.Message);
+
     private static string TypeChain(Exception exception)
     {
         var names = new List<string>();
         for (Exception? current = exception; current is not null && names.Count < 4; current = current.InnerException)
         {
-            names.Add(Code().IsMatch(current.Message) ? current.GetType().Name + ":" + current.Message : current.GetType().Name);
+            names.Add(IsOwnCode(current) ? current.GetType().Name + ":" + current.Message : current.GetType().Name);
         }
 
         return string.Join("<-", names);
