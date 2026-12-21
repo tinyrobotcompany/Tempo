@@ -54,12 +54,16 @@ You need:
 - A **Mac** with the pinned ESP-IDF 6.1.1 and Node.js 22 or newer installed.
   The lockdown script refuses to run on any other operating system, because it
   hands keys to espefuse through `/dev/fd/3` in a way that only works on macOS.
-- The **signed** production build. The firmware owner makes it with
-  `node scripts/secure-build.mjs build --signing-key /outside/the/repo/release.pem`
-  (see `docs/RELEASING.md`). This writes the compiled build (and its `sdkconfig`)
-  to `build-host/secure-build/`. It writes the signed images, `flash_args`,
-  `secure_boot_public_key.pem` and `SHA256SUMS` to `build-host/secure-release/`. These are the lockdown script's default folders.
-  Use `--build-dir` and `--signed-dir` if yours are elsewhere.
+- The **signed** production build. GitHub builds and signs it in every OTA
+  release (`docs/RELEASING.md`), so the Secure Boot key never leaves GitHub.
+  Download the latest release's set into one folder:
+  `gh release download --pattern tempo-factory-flash.tar --dir build-host/factory-flash && tar -xf build-host/factory-flash/tempo-factory-flash.tar -C build-host/factory-flash`.
+  It holds the four signed images, `flash_args`, `secure_boot_public_key.pem`,
+  `SHA256SUMS`, `SHA256SUMS.sig` and the build's signed `sdkconfig`. Pass
+  `--build-dir build-host/factory-flash --signed-dir build-host/factory-flash`
+  to every lockdown command. (Building locally with
+  `node scripts/secure-build.mjs build --signing-key …` still works and uses the
+  default folders, but needs the private key on the Mac.)
 - Two Secure Boot **public** key files (`.pem`): the release key, and the
   independent backup key from step 2. You never need either private key on this computer.
 - A serial number for the unit, for example `P4-PROTO-001`.
@@ -87,8 +91,9 @@ encrypted `nvs_keys` at `0x1A000`, and app at `0x20000`.
    (SHA-256, salt 32) signature of `SHA256SUMS` by your `--signing-public-key`.
    This is checked with `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify ...`,
    never with the key copy inside the folder. Only then is every file listed
-   in `SHA256SUMS` checked. The set is the four images, `flash_args` and
-   `secure_boot_public_key.pem`.
+   in `SHA256SUMS` checked. The set is the four images, `flash_args`,
+   `secure_boot_public_key.pem` and the build's `sdkconfig`; the `sdkconfig`
+   checked in item 1 must be that signed copy.
    `--signing-public-key` must be the same key as `secure_boot_public_key.pem`,
    and the bootloader and app must verify against it.
    `secure_boot_public_key.pem` comes from the folder being checked, so it is

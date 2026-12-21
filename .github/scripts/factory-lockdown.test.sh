@@ -140,13 +140,14 @@ for (const change of changes) {
 }
 const extraLines = process.env.EXTRA_CONFIG ? process.env.EXTRA_CONFIG + '\n' : '';
 fs.writeFileSync(build + '/sdkconfig', (process.env.BASE_CONFIG ?? '') + Object.entries(config).map(([k, v]) => `${k}=${v}\n`).join('') + extraLines);
+fs.copyFileSync(build + '/sdkconfig', signed + '/sdkconfig');
 for (const [name, [, size]] of Object.entries(images)) fs.writeFileSync(signed + '/' + name, Buffer.alloc(size));
 fs.copyFileSync(key, signed + '/secure_boot_public_key.pem');
 fs.writeFileSync(signed + '/flash_args', '--flash-mode dio --flash-freq 80m --flash-size 32MB\n'
   + Object.entries(images).map(([name, [offset]]) => '0x' + offset.toString(16) + ' ' + name + '\n').join('')
   + (extra ? '0x30000 storage.bin\n' : ''));
 const writeSums = () => fs.writeFileSync(signed + '/SHA256SUMS',
-  [...Object.keys(images), 'secure_boot_public_key.pem', 'flash_args'].filter(n => n !== omit)
+  [...Object.keys(images), 'secure_boot_public_key.pem', 'flash_args', 'sdkconfig'].filter(n => n !== omit)
     .map(n => createHash('sha256').update(fs.readFileSync(signed + '/' + n)).digest('hex') + '  ' + n + '\n').join(''));
 writeSums();
 // Detached RSA-PSS SHA-256 signature over SHA256SUMS by the release key (#57).
@@ -162,6 +163,8 @@ if (rewrite) {
   writeSums();
 }
 if (tamper) fs.appendFileSync(signed + '/weather_station.bin', 'x');
+// The sdkconfig the gate checks is changed after signing (another build's, or edited).
+if (process.env.SDKCONFIG_AFTER) fs.appendFileSync(build + '/sdkconfig', process.env.SDKCONFIG_AFTER + '\n');
 JS
 }
 write_build() { write_build_inner "$@"; }
@@ -214,6 +217,8 @@ refuse old-table-offset "$base; write_build TABLE_AT=0x8000"
 refuse tampered-signed-image "$base; write_build TAMPER=1"
 refuse unsigned-extra-image "$base; write_build EXTRA=1"
 refuse unhashed-flash-args "$base; write_build OMIT_SUM=flash_args"
+refuse unhashed-sdkconfig "$base; write_build OMIT_SUM=sdkconfig"
+refuse sdkconfig-changed-after-signing "$base; SDKCONFIG_AFTER='# CONFIG_UNRELATED is not set' write_build"
 refuse no-signed-set "$base; rm $sg/SHA256SUMS"
 refuse unsigned-sums "$base; write_build NO_SIG=1"
 refuse sums-wrong-pss-salt "$base; write_build SIG_SALT=20"
