@@ -34,8 +34,9 @@ public static partial class CertificateEvents
         "certificate_name_mismatch", "certificate_size", "device_already_registered", "device_configuration_mismatch",
         "device_not_enrolled", "dns_address_not_converged", "dns_pagination_error", "dns_propagation_timeout",
         "dns_provider_error", "dns_record_conflict", "dns_record_set_too_large", "dns_zone_changed_retry",
-        "duplicate_field", "inconsistent_registry_backup", "invalid_device_id", "invalid_fields", "invalid_json",
-        "invalid_nonce", "invalid_public_key", "invalid_request", "invalid_serial", "invalid_time",
+        "duplicate_field", "inconsistent_registry_backup", "invalid_csr", "invalid_device_id", "invalid_fields", "invalid_json",
+        "invalid_lan_address", "invalid_nonce", "invalid_public_key", "invalid_request", "invalid_serial",
+        "invalid_signature", "invalid_time",
         "not_a_registry_backup", "replayed_request", "request_too_large", "retry_later", "slow_down",
         "stale_request", "terms_not_accepted", "unexpected_acme_identifier",
     ], StringComparer.Ordinal);

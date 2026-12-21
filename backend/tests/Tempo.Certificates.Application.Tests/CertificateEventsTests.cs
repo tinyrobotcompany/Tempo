@@ -53,7 +53,8 @@ public sealed class CertificateEventsTests
 public sealed class CertificateEventsCodeTests
 {
     /// <summary>
-    /// Every literal snake_case code an exception in backend/src carries is a known code,
+    /// Every literal snake_case code an exception in backend/src carries (thrown as
+    /// <c>…Exception("code")</c>, target-typed <c>new("code")</c>, or alone on a line as an argument, like the <c>PollAsync</c> timeouts) is a known code,
     /// so <c>device_job_failed</c> can name it; anything else stays out of the logs.
     /// </summary>
     [Fact]
@@ -67,7 +68,7 @@ public sealed class CertificateEventsCodeTests
 
         var codes = Directory.EnumerateFiles(Path.Combine(Assert.IsType<DirectoryInfo>(source).FullName, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .SelectMany(path => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), "Exception\\(\"([a-z0-9]+(?:_[a-z0-9]+)+)\"").Select(match => match.Groups[1].Value))
+            .SelectMany(path => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), "(?m)(?:Exception|new)\\(\"([a-z0-9]+(?:_[a-z0-9]+)+)\"|^\\s*\"([a-z0-9]+(?:_[a-z0-9]+)+)\",\\s*$").Select(match => match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value))
             .ToHashSet(StringComparer.Ordinal);
 
         Assert.True(codes.Count > 30, "the scan found too few codes: " + codes.Count);
