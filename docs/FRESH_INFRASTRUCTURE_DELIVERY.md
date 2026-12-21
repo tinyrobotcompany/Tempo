@@ -105,9 +105,9 @@ keep infrastructure changes focused.
 
 main.bicep deploys the foundation and the two Flex Consumption apps; the promoted
 .NET package (`backendBuildRunId`, `backendPackageSha256`) is deployed onto them
-(design section 6.3). There is no container registry or image. The retired Python
-Container Apps service is deleted once by `scripts/infrastructure/retire.sh`
-(`infra/certificates/retire.json`), last, after the .NET deploy and its checks succeed.
+(design section 6.3). There is no container registry or image. The Python
+Container Apps service was deleted at cutover C4, and its delete step and subnet were
+removed in C6b.
 
 ## Enrollment name (`enroll.tempo.tinyrobotcompany.io`)
 

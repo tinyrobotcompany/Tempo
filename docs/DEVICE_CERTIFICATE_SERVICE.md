@@ -121,9 +121,8 @@ burn eFuses during an ordinary update.
   existing certificates are retained. After the one-day error cooldown, a corrected
   signed request can create a new job.
 - Log alert rules in `infra/certificates/ops.bicep` match service log events
-  **by name**, whatever language or host emits them. They read Container Apps
-  console output (`ContainerAppConsoleLogs_CL`) and Application Insights traces
-  (`AppTraces`) and Function App logs (`FunctionAppLogs`, sent by a diagnostic
+  **by name**, whatever language or host emits them. They read Application
+  Insights traces (`AppTraces`) and Function App logs (`FunctionAppLogs`, sent by a diagnostic
   setting from the .NET Functions backend) in the ops workspace, and email the
   `tempo-westeurope-alerts` action group (recipient: `ALERT_EMAIL` secret, see
   `FRESH_INFRASTRUCTURE_DELIVERY.md`). Each rule emails once when it fires and

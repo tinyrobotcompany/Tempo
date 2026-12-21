@@ -23,9 +23,8 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
     emailReceivers: [{ name: 'operator', emailAddress: alertEmail, useCommonAlertSchema: true }]
   }
 }
-// Alerts match service log events by NAME, whatever emits them: Container Apps
-// console output (ContainerAppConsoleLogs_CL), workspace-based Application
-// Insights traces (AppTraces), or Function App logs (FunctionAppLogs) sent to
+// Alerts match service log events by NAME, whatever emits them: workspace-based
+// Application Insights traces (AppTraces) or Function App logs (FunctionAppLogs) sent to
 // this workspace by a diagnostic setting (the .NET Functions backend). Contract:
 // the log message contains the exact snake_case event name (see
 // docs/DEVICE_CERTIFICATE_SERVICE.md). The rules are scoped to the Log Analytics
@@ -34,7 +33,7 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
 // empty datatable leg keeps the query valid in a fresh workspace with none of them.
 // https://learn.microsoft.com/azure/azure-monitor/reference/tables/apptraces
 // https://learn.microsoft.com/azure/azure-monitor/reference/tables/functionapplogs
-var logs = 'union isfuzzy=true (datatable(TimeGenerated:datetime, Message:string)[]), (ContainerAppConsoleLogs_CL | project TimeGenerated, Message = Log_s), (AppTraces | project TimeGenerated, Message), (FunctionAppLogs | project TimeGenerated, Message)'
+var logs = 'union isfuzzy=true (datatable(TimeGenerated:datetime, Message:string)[]), (AppTraces | project TimeGenerated, Message), (FunctionAppLogs | project TimeGenerated, Message)'
 // Five rules, grouped by what the owner must do. Each event has its own minimum
 // count within the rule's window; the rule fires when ANY event reaches its
 // minimum. Every rule is stateful: one email when it fires, one when it resolves.
