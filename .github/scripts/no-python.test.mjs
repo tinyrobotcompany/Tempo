@@ -11,7 +11,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ALLOWED = [
   'mechanical/cad/', // 3D printing (build123d)
   'firmware/vendor/', // Espressif's vendored component, unchanged
-  'services/certificates/tempo_certificates/', // the replaced Python service, deleted in the next PR
 ];
 
 test('no Python file exists outside the allowed folders', () => {
@@ -25,13 +24,9 @@ test('the full suite runs no project Python', () => {
   assert.doesNotMatch(suite, /tests\/test_\*\.py/);
 });
 
-// The Python certificate service was replaced by the .NET backend (cutover C6b). Its tests,
-// lock files and test runner are gone, and nothing in CI runs or audits it any more.
-test('nothing tests, locks or runs the Python certificate service', () => {
-  const left = execFileSync('git', ['ls-files', 'services/certificates'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
-  const kept = (file) => file.startsWith('services/certificates/tempo_certificates/')
-    || ['services/certificates/Dockerfile', 'services/certificates/.dockerignore'].includes(file);
-  assert.deepEqual(left.filter((file) => !kept(file)), []);
+// The Python certificate service was replaced by the .NET backend (cutover C6b) and deleted.
+test('the Python certificate service and everything that ran it are gone', () => {
+  assert.ok(!existsSync(path.join(ROOT, 'services')), 'services/ still exists');
   assert.ok(!existsSync(path.join(ROOT, 'scripts/test-certificates.sh')), 'scripts/test-certificates.sh still exists');
   for (const file of ['.github/dependabot.yml', '.github/workflows/ci.yaml', '.github/workflows/security-audit.yaml', 'scripts/test-all.sh']) {
     assert.doesNotMatch(readFileSync(path.join(ROOT, file), 'utf8'), /services\/certificates|test-certificates|pip-audit|setup-python/, file);
