@@ -61,7 +61,8 @@ You need:
   It holds the four signed images, `flash_args`, `secure_boot_public_key.pem`,
   `SHA256SUMS`, `SHA256SUMS.sig` and the build's signed `sdkconfig`. Pass
   `--build-dir build-host/factory-flash --signed-dir build-host/factory-flash`
-  to every lockdown command. (Building locally with
+  to every lockdown command, with `--signing-public-key firmware/secure_boot_release_public.pem`:
+  the release key's public half, committed in this repository (step 2.4). (Building locally with
   `node scripts/secure-build.mjs build --signing-key …` still works and uses the
   default folders, but needs the private key on the Mac.)
 - Two Secure Boot **public** key files (`.pem`): the release key, and the
@@ -98,8 +99,7 @@ encrypted `nvs_keys` at `0x1A000`, and app at `0x20000`.
    and the bootloader and app must verify against it.
    `secure_boot_public_key.pem` comes from the folder being checked, so it is
    only *compared* with your key and never trusted. Your `RELEASE-public.pem`
-   must come from the release owner (step 2.4) and match the owner's
-   fingerprint record (step 3.1).
+   is the repository's pinned key (step 2.4), checked in step 3.1.
 4. **The flash plan.** `flash_args` names exactly the four signed images, with
    the bootloader at `0x2000` and the partition table at `0x10000`, and no image
    overlaps the next. The script flashes the signed copies, never the unsigned
@@ -149,7 +149,7 @@ You should see the ESP-IDF environment message. If you see "No such file", insta
 You should see `Created a blank virtual esp32p4 v3.0 eFuse file`.
 
 0.3. Run the full sequence on it:
-`node scripts/factory-lockdown.mjs --virtual-efuse build-host/factory-practice/efuse.bin --record-dir build-host/factory-practice --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --execute`
+`node scripts/factory-lockdown.mjs --virtual-efuse build-host/factory-practice/efuse.bin --build-dir build-host/factory-flash --signed-dir build-host/factory-flash --record-dir build-host/factory-practice --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --execute`
 Type each phrase it asks for. Esptool steps are skipped. At the end you should see `eFuses match the plan.`
 If anything else appears, stop and report it. Delete `build-host/factory-practice` afterwards.
 
@@ -210,16 +210,14 @@ different password-manager vault or a different safe. Do not put it in GitHub,
 in this repository, or anywhere next to the release key. Do not use it to sign
 releases.
 
-2.4. Get `RELEASE-public.pem` from the release key's owner, **not** from the
-signed build folder. A key taken from the folder you are about to verify would
-prove nothing. On the offline machine that holds the release **private** key
-(see `docs/RELEASING.md`), the owner runs:
-`openssl pkey -in <offline release key> -pubout -out RELEASE-public.pem`
-and
-`espsecure digest-sbv2-public-key --keyfile RELEASE-public.pem --output release-digest.bin && xxd -p -c 64 release-digest.bin`.
-The owner keeps the 64-character fingerprint in their own record, for example
-the release key's password-manager entry. Only `RELEASE-public.pem` is copied
-to the factory Mac. The private key never leaves the offline machine.
+2.4. The release key's public half is `firmware/secure_boot_release_public.pem`
+in this repository. Use it as `RELEASE-public.pem`:
+`cp firmware/secure_boot_release_public.pem RELEASE-public.pem`.
+It was taken from the first signed release (v0.12.0), whose key is the GitHub
+secret `SECURE_BOOT_SIGNING_KEY`. Its Secure Boot fingerprint is
+`4641a339aafbc944ae7456fcf2f655461d3b5eabf37bde0a676559261a5f1a8b`. Every release
+fails unless it is signed with this key, and changing the file needs a reviewed PR.
+If the release-key owner keeps an offline fingerprint record, it must match.
 
 2.5. Check both backups open, and are the keys whose fingerprints step 3.2 prints.
 The script refuses to start unless both public keys are given and they are different keys.
@@ -232,19 +230,19 @@ being read-protected, so all secret keys must be burned before it.
 
 3.1. **Check both public keys against the owners' records.** On the factory Mac, run:
 `espsecure digest-sbv2-public-key --keyfile RELEASE-public.pem --output release-check.bin && xxd -p -c 64 release-check.bin`
-and the same for `BACKUP-public.pem`. Read each 64-character result to the
-key's owner, or compare it with the record from step 2.2 or 2.4. Every
+and the same for `BACKUP-public.pem`. Compare the release result with the fingerprint in step 2.4 (and the owner's
+offline record, if there is one), and the backup result with the record from step 2.2. Every
 character must match. The first 16 characters are also the fingerprints that
 step 3.2 prints. **If either one differs, stop.** You have the wrong key file,
 or it was changed. Get a fresh copy from the owner. Delete the two `-check.bin` files.
 
 3.1a. Dry run with your inputs:
-`node scripts/factory-lockdown.mjs --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT`
+`node scripts/factory-lockdown.mjs --build-dir build-host/factory-flash --signed-dir build-host/factory-flash --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT`
 You should see `Host checks passed` and 12 numbered steps, nine marked `IRREVERSIBLE`.
 If you see `REFUSED`, the message names what is wrong with the build or key. Do not continue.
 
 3.2. Start the real run:
-`node scripts/factory-lockdown.mjs --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT --port PORT --execute`
+`node scripts/factory-lockdown.mjs --build-dir build-host/factory-flash --signed-dir build-host/factory-flash --signing-public-key RELEASE-public.pem --backup-signing-public-key BACKUP-public.pem --record-dir UNIT --port PORT --execute`
 It prints the two keys' fingerprints and asks you to type
 `I HAVE VERIFIED OFFLINE BACKUPS OF <release> AND <backup>`. Type it only if
 step 2 is done and both fingerprints are the ones you checked in step 3.1.

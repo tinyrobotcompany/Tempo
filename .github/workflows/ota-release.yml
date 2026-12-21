@@ -108,6 +108,10 @@ jobs:
           trap 'rm -f "$signing_key"' EXIT
           printf '%s\n' "$SECURE_BOOT_SIGNING_KEY" > "$signing_key"
           node scripts/secure-build.mjs sign --signing-key "$signing_key" --build-dir firmware/build --output build-host/secure-release
+      # The release key is pinned in the repo; a release signed with any other key fails here.
+      - name: Check the signing key is the pinned release key
+        run: |
+          cmp <(openssl pkey -pubin -in build-host/secure-release/secure_boot_public_key.pem -outform DER) <(openssl pkey -pubin -in firmware/secure_boot_release_public.pem -outform DER)
       # The signed set for the one-time USB flash at factory lockdown (docs/FACTORY_RUNBOOK.md),
       # including the signed sdkconfig the lockdown checks, so no key is needed on the factory Mac.
       - name: Stage the USB factory flash set
