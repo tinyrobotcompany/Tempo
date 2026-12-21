@@ -1,8 +1,0 @@
-[
-  "rg-tempo-westeurope-compute/Microsoft.App/containerApps/tempo-westeurope-api",
-  "rg-tempo-westeurope-compute/Microsoft.App/containerApps/tempo-westeurope-worker",
-  "rg-tempo-westeurope-compute/Microsoft.App/jobs/tempo-westeurope-factory",
-  "rg-tempo-westeurope-compute/Microsoft.App/jobs/tempo-westeurope-bootstrap",
-  "rg-tempo-westeurope-compute/Microsoft.App/managedEnvironments/tempo-westeurope-environment",
-  "rg-tempo-westeurope-data/Microsoft.ContainerRegistry/registries/acrtempoq3daeyp6j7wci"
-]

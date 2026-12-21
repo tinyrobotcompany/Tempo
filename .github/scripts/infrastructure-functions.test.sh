@@ -37,8 +37,8 @@ check 'device-api holds only api; worker holds worker and backup' 'map(.identiti
 check 'each app runs as, and reaches host storage with, its own identity' 'map(.runtime) == ["api", "worker"] and all(.[]; .runtime as $r | .identities | index($r) != null)' "$apps"
 check 'no factory, bootstrap or restore identity on a site' '[.[].identities[]] | all(. != "factory" and . != "bootstrap" and . != "restore")' "$apps"
 check 'cutover C4: the .NET timers run' '.properties.template.variables.disabledTimers == {"AzureWebJobs.DnsLane.Disabled": "false", "AzureWebJobs.DeviceLane.Disabled": "false", "AzureWebJobs.RegistryBackup.Disabled": "false"}' "$functions"
-# The Python Container Apps service is retired (scripts/infrastructure/retire.sh deletes it after
-# the .NET deploy succeeds): Bicep no longer manages it, its image or its registry.
+# The Python Container Apps service is gone (cutover C4 deleted it; C6b removed the delete step):
+# Bicep no longer manages it, its image, its registry or its subnet.
 [[ -z "$(module compute)" ]] || fail 'the Python compute module is still deployed'
 jq -e '(.parameters | has("imageDigest") | not) and (.variables | has("deployCompute") | not)' "$template" >/dev/null || fail 'imageDigest or deployCompute still present'
 check 'no container registry or AcrPull grant' '[.properties.template.resources | (if type == "object" then [.[]] else . end)[] | select(.type == "Microsoft.ContainerRegistry/registries" or (.properties.roleDefinitionId? // "" | test("7f951dda-4ed3-4680-a7ca-43fe172d538d")))] | length == 0' "$data"
@@ -93,7 +93,8 @@ if grep -Eq "'AzureWebJobsStorage'|FUNCTIONS_WORKER_RUNTIME|FUNCTIONS_EXTENSION_
   fail 'connection string or deprecated Flex setting'
 fi
 
-# The shared, delegated subnet is not the Container Apps subnet.
+# The shared, delegated subnet is not the Container Apps subnet, which is gone (C6b).
+check 'the VNet has only the private and functions subnets' '[.. | objects | select(.type? == "Microsoft.Network/virtualNetworks")][0].properties.subnets | map(.name) == ["private", "functions"]' "$network"
 subnet=$(jq -c '[.. | objects | select(.type? == "Microsoft.Network/virtualNetworks")][0].properties.subnets | map(select(.name == "functions"))' <<<"$network")
 check 'functions subnet 10.62.3.0/26 delegated to Microsoft.App/environments, no endpoints' 'length == 1 and .[0].properties == {"addressPrefix": "10.62.3.0/26", "delegations": [{"name": "flex-consumption", "properties": {"serviceName": "Microsoft.App/environments"}}]}' "$subnet"
 

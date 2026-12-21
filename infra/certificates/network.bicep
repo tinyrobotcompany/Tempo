@@ -6,11 +6,8 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   properties: {
     addressSpace: { addressPrefixes: ['10.62.0.0/16'] }
     subnets: [
-      { name: 'compute', properties: { addressPrefix: '10.62.0.0/23', delegations: [
-        { name: 'container-apps', properties: { serviceName: 'Microsoft.App/environments' } }
-      ] } }
       { name: 'private', properties: { addressPrefix: '10.62.2.0/24', privateEndpointNetworkPolicies: 'Disabled' } }
-      // Shared by both Flex Consumption apps; it can hold neither endpoints nor a Container Apps environment.
+      // Shared by both Flex Consumption apps; it can hold no endpoints.
       { name: 'functions', properties: { addressPrefix: '10.62.3.0/26', delegations: [
         { name: 'flex-consumption', properties: { serviceName: 'Microsoft.App/environments' } }
       ] } }
@@ -27,7 +24,6 @@ resource links 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01
   location: 'global'
   properties: { virtualNetwork: { id: vnet.id }, registrationEnabled: false }
 }]
-output computeSubnet string = '${vnet.id}/subnets/compute'
 output privateSubnet string = '${vnet.id}/subnets/private'
 output functionsSubnet string = '${vnet.id}/subnets/functions'
 output tableZone string = zones[0].id
