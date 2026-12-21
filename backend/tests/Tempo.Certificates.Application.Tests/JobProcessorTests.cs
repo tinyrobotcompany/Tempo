@@ -39,6 +39,8 @@ public sealed class JobProcessorTests : IDisposable
     [InlineData("value", "ArgumentException")]
     [InlineData("rejected", "RejectedRequestException")]
     [InlineData("http-timeout", "TaskCanceledException<-TimeoutException")]
+    [InlineData("code", "InvalidOperationException:dns_provider_error")]
+    [InlineData("missing", "SecretNotFoundException")]
     [Trait("python", "test_service.py::test_failed_worker_retains_existing_certificate_and_schedules_retry")]
     public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure, string type)
     {
@@ -50,6 +52,9 @@ public sealed class JobProcessorTests : IDisposable
             // HttpClient and the Azure SDK report their own timeouts as cancellation
             // while the run itself is not cancelled (local review of C4, 2026-12-18).
             "http-timeout" => new TaskCanceledException("secret", new TimeoutException()),
+            // A fixed snake_case code names the failing step; any other message stays out.
+            "code" => new InvalidOperationException("dns_provider_error"),
+            "missing" => new SecretNotFoundException("private_name"),
             _ => new RejectedRequestException("secret"),
         };
 

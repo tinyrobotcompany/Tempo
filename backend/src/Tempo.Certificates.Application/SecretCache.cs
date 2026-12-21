@@ -15,7 +15,6 @@ public sealed class SecretCache : ISecretSource
     [
         "spaceship-credentials",
         "acme-account-key",
-        "acme-staging-roots",
         "acme-account-uri-staging",
         "acme-account-uri-production",
         "acme-account-uri",

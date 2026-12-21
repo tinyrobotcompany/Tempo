@@ -17,7 +17,7 @@ public static class CertificateChainVerifier
     private const long Day = 86400;
     private const string ServerAuth = "1.3.6.1.5.5.7.3.1";
 
-    /// <summary>The staging roots from <c>acme-staging-roots</c>; production uses the platform store.</summary>
+    /// <summary>The staging roots, <see cref="Application.LetsEncryptStagingRoots"/>; production uses the platform store.</summary>
     public static X509Certificate2Collection Roots(string pem)
     {
         var roots = new X509Certificate2Collection();

@@ -14,7 +14,6 @@ public sealed class CloudIssuer : ICertificateIssuer
 {
     public const string AccountKeySecret = "acme-account-key";
     public const string LegacyAccountUriSecret = "acme-account-uri";
-    public const string StagingRootsSecret = "acme-staging-roots";
 
     // Let's Encrypt account URLs are <directory host>/acme/acct/<id>.
     private static readonly Dictionary<string, string> AccountPrefixes = new(StringComparer.Ordinal)
@@ -85,9 +84,7 @@ public sealed class CloudIssuer : ICertificateIssuer
             throw new InvalidOperationException("No ACME account is configured for the " + environment + " CA.");
         }
 
-        var roots = environment == "staging"
-            ? await secrets.GetSecretAsync(StagingRootsSecret, cancellationToken).ConfigureAwait(false)
-            : null;
+        var roots = environment == "staging" ? LetsEncryptStagingRoots.Pem : null;
         return new AcmeAccount(environment, key, uri, roots);
     }
 }

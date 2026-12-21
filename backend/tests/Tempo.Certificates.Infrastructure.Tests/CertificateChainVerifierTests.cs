@@ -82,6 +82,24 @@ public sealed class CertificateChainVerifierTests
         Assert.Throws<InvalidOperationException>(() => CertificateChainVerifier.Roots("no roots here"));
     }
 
+    // The four self-signed Let's Encrypt staging roots, as published at
+    // https://letsencrypt.org/docs/staging-environment/ (checked 2026-12-21).
+    [Fact]
+    public void The_built_in_staging_roots_are_exactly_the_four_published_roots()
+    {
+        var roots = CertificateChainVerifier.Roots(Application.LetsEncryptStagingRoots.Pem);
+
+        Assert.Equal(
+            [
+                "(STAGING) Pretend Pear X1 E70570A989F8565AABDF7CAE27ABD1621872D6A3F811E3FEF27E3DBA02912198",
+                "(STAGING) Bogus Broccoli X2 9B2A339FE6A3E85585C4CD75536CB8C1CF7CD603B9A64BEC2521858AE48DA85D",
+                "(STAGING) Yearning Yucca Root YE B59BFC0BA52DAF849853B7324A91E82F031DB3397F35644157352CDE6384B56C",
+                "(STAGING) Yonder Yam Root YR EF115FB59E040FF39D15FD8F3EF54063C704321D83CB081213272F77D3091672",
+            ],
+            roots.Select(root => root.GetNameInfo(X509NameType.SimpleName, false) + " " + root.GetCertHashString(HashAlgorithmName.SHA256)));
+        Assert.All(roots, root => Assert.Equal(root.Subject, root.Issuer));
+    }
+
     private Application.IssuedCertificate Verify(string chain, long now = Now) =>
         CertificateChainVerifier.Verify(chain, Csr(key), Name, now, [root]);
 
