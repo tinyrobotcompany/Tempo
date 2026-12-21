@@ -22,10 +22,12 @@ requirements; passing host tests does not establish a deployed product.
 5. The device submits signed RFC1918 address changes and renews its certificate
    halfway through its actual lifetime. DNS jobs use a separate row from issuance
    jobs, so CA backoff does not block address changes. Phone traffic stays local.
-   An address change adds the new A record in Spaceship, then deletes the address
-   the worker last published (a 404 counts as already deleted). The zone is never
-   listed: Spaceship has no exact-name query, and its name order is not plain
-   character order.
+   An address change records the new address, adds its A record in Spaceship,
+   then deletes every other address the worker may have published (a 404 counts
+   as already deleted), so an interrupted change is cleaned up by the next one.
+   The zone is never listed: Spaceship has no exact-name query, and its name order
+   is not plain character order. Records added to a device name by hand are not
+   removed.
 
 Customers need no cloud account, DNS account, certificate installation or computer.
 The cloud service does not relay phone control or require router port forwarding.

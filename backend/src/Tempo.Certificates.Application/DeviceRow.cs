@@ -52,6 +52,12 @@ public sealed record DeviceRow
 
     public string? Address { get; set; }
 
+    /// <summary>
+    /// DNS lane: space-separated addresses that may be in the zone besides <see cref="Address"/>,
+    /// written before each publish and cleared when an address job completes.
+    /// </summary>
+    public string? PublishedAddresses { get; set; }
+
     public string? Certificate { get; set; }
 
     public long? RenewAfter { get; set; }

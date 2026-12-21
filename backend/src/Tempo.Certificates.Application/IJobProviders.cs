@@ -8,8 +8,8 @@ public interface IDnsProvider
 
     Task RemoveChallengeAsync(string hostname, string value, CancellationToken cancellationToken);
 
-    /// <summary>Points the device's A record at <paramref name="address"/>, replacing <paramref name="previous"/>, the address last published (empty if none).</summary>
-    Task SetAddressAsync(string hostname, string address, string? previous, CancellationToken cancellationToken);
+    /// <summary>Points the device's A record at <paramref name="address"/>, then deletes every <paramref name="stale"/> address this service may have published.</summary>
+    Task SetAddressAsync(string hostname, string address, IReadOnlyCollection<string> stale, CancellationToken cancellationToken);
 }
 
 /// <summary>Issues a certificate for a validated CSR through ACME DNS-01 (issuer.py <c>AcmeIssuer</c>).</summary>

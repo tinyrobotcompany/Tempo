@@ -128,7 +128,16 @@ public sealed class JobProcessor(
         }
         else
         {
-            await dns.SetAddressAsync(row.Hostname, row.DesiredAddress!, row.Address, cancellationToken).ConfigureAwait(false);
+            // Record the address before publishing it, so a later job deletes it even if this one never completes.
+            var published = Addresses(row.PublishedAddresses).Append(row.Address ?? "").Where(address => address.Length > 0).Distinct().ToList();
+            var desired = row.DesiredAddress!;
+            var recorded = string.Join(' ', published.Append(desired).Distinct());
+            if (row.PublishedAddresses != recorded)
+            {
+                await job.CheckpointAsync(current => current.PublishedAddresses = recorded, cancellationToken).ConfigureAwait(false);
+            }
+
+            await dns.SetAddressAsync(row.Hostname, desired, published, cancellationToken).ConfigureAwait(false);
         }
 
         await job.CheckpointAsync(
@@ -142,6 +151,7 @@ public sealed class JobProcessor(
                 else
                 {
                     current.Address = row.DesiredAddress;
+                    current.PublishedAddresses = "";
                 }
 
                 current.State = "ready";
@@ -204,9 +214,9 @@ public sealed class JobProcessor(
                     return true;
                 case DeviceAction.Address:
                     LanAddress.Validate(row.DesiredAddress);
-                    if (!string.IsNullOrEmpty(row.Address))
+                    foreach (var address in Addresses(row.PublishedAddresses).Append(row.Address ?? "").Where(address => address.Length > 0))
                     {
-                        LanAddress.Validate(row.Address);
+                        LanAddress.Validate(address);
                     }
 
                     return true;
@@ -219,6 +229,8 @@ public sealed class JobProcessor(
             return false;
         }
     }
+
+    private static string[] Addresses(string? list) => (list ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>A DNS-01 value: the base64url SHA-256 key authorization, 43 characters (RFC 8555 section 8.4).</summary>
     private static bool IsChallengeValue(string value) =>

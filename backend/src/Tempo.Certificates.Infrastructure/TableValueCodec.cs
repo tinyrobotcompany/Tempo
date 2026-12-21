@@ -35,6 +35,7 @@ internal static class TableValueCodec
         ("csr", row => row.Csr, (row, value) => row.Csr = value),
         ("desired_address", row => row.DesiredAddress, (row, value) => row.DesiredAddress = value),
         ("address", row => row.Address, (row, value) => row.Address = value),
+        ("published_addresses", row => row.PublishedAddresses, (row, value) => row.PublishedAddresses = value),
         ("certificate", row => row.Certificate, (row, value) => row.Certificate = value),
         ("lease", row => row.Lease, (row, value) => row.Lease = value),
         ("challenge", row => row.Challenge, (row, value) => row.Challenge = value),

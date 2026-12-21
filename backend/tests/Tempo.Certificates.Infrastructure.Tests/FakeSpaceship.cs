@@ -4,7 +4,10 @@ using System.Text.Json.Nodes;
 namespace Tempo.Certificates.Infrastructure.Tests;
 
 /// <summary>
-/// The Spaceship DNS records API for one zone: PUT adds items, DELETE removes
+/// The Spaceship DNS records API for one zone: PUT adds items, matching an
+/// identical existing record instead of adding a copy (docs.spaceship.dev: "Add
+/// custom DNS resource records or update TTL. Records are matched using
+/// case-insensitive comparison"), DELETE removes
 /// records matching every given field and answers 404 when none matched.
 /// Records every call. The provider never lists the zone, so a GET fails the test.
 /// </summary>

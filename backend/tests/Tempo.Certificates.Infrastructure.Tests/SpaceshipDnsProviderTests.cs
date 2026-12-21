@@ -27,7 +27,7 @@ public sealed class SpaceshipDnsProviderTests
             FakeSpaceship.Record(Label, "A", "192.168.1.33"),
         ]);
 
-        await Provider().SetAddressAsync(Hostname, "192.168.1.34", "192.168.1.33", Token);
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token);
 
         Assert.Equal(["PUT", "DELETE"], api.Methods);
         Assert.Equal([Put, DeleteOld], api.Calls.Select(call => call.Body));
@@ -38,21 +38,33 @@ public sealed class SpaceshipDnsProviderTests
     }
 
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
     [InlineData("192.168.1.34")]
-    public async Task Without_another_published_address_only_the_new_record_is_put(string? previous)
+    public async Task Without_another_published_address_only_the_new_record_is_put(string stale)
     {
-        await Provider().SetAddressAsync(Hostname, "192.168.1.34", previous, Token);
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", stale.Split(' ', StringSplitOptions.RemoveEmptyEntries), Token);
 
         Assert.Equal([Put], api.Calls.Select(call => call.Body));
     }
 
     [Fact]
-    public async Task A_previous_record_that_is_already_gone_counts_as_deleted()
+    public async Task Every_stale_address_is_deleted_after_the_put()
     {
-        // A retry after a lost checkpoint: the first attempt already deleted it (Spaceship answers 404).
-        await Provider().SetAddressAsync(Hostname, "192.168.1.34", "192.168.1.33", Token);
+        api.Records.AddRange([FakeSpaceship.Record(Label, "A", "192.168.1.33"), FakeSpaceship.Record(Label, "A", "192.168.1.35")]);
+
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33", "192.168.1.34", "192.168.1.35"], Token);
+
+        Assert.Equal(["PUT", "DELETE", "DELETE"], api.Methods);
+        Assert.Equal([Label + " A 192.168.1.34"], api.Records.Select(record => $"{record["name"]} {record["type"]} {record["address"]}"));
+    }
+
+    [Fact]
+    public async Task A_retry_after_a_completed_attempt_puts_again_and_finds_the_old_record_gone()
+    {
+        // The first attempt published .34 and deleted .33, then lost its checkpoint.
+        api.Records.Add(FakeSpaceship.Record(Label, "A", "192.168.1.34"));
+
+        await Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token);
 
         Assert.Equal(["PUT", "DELETE"], api.Methods);
         Assert.Equal([Label + " A 192.168.1.34"], api.Records.Select(record => $"{record["name"]} {record["type"]} {record["address"]}"));
@@ -63,7 +75,7 @@ public sealed class SpaceshipDnsProviderTests
     {
         api.Status = HttpStatusCode.UnprocessableEntity;
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", "192.168.1.33", Token));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token));
 
         Assert.Equal("dns_provider_error", failure.Message);
         Assert.Equal(["PUT"], api.Methods);
@@ -77,17 +89,17 @@ public sealed class SpaceshipDnsProviderTests
     {
         api.DeleteStatus = status;
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", "192.168.1.33", Token));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Provider().SetAddressAsync(Hostname, "192.168.1.34", ["192.168.1.33"], Token));
 
         Assert.Equal("dns_provider_error", failure.Message);
     }
 
     [Theory]
-    [InlineData("8.8.8.8", null)]
-    [InlineData("192.168.1.34", "8.8.8.8")]
-    public async Task A_public_address_is_refused_before_any_call(string address, string? previous)
+    [InlineData("8.8.8.8", "")]
+    [InlineData("192.168.1.34", "192.168.1.33 8.8.8.8")]
+    public async Task A_public_address_is_refused_before_any_call(string address, string stale)
     {
-        await Assert.ThrowsAsync<Tempo.Certificates.Domain.RejectedRequestException>(() => Provider().SetAddressAsync(Hostname, address, previous, Token));
+        await Assert.ThrowsAsync<Tempo.Certificates.Domain.RejectedRequestException>(() => Provider().SetAddressAsync(Hostname, address, stale.Split(' ', StringSplitOptions.RemoveEmptyEntries), Token));
         Assert.Empty(api.Calls);
     }
 
@@ -98,7 +110,7 @@ public sealed class SpaceshipDnsProviderTests
     [Trait("python", "test_backend_guards.py::test_dns_cannot_mutate_another_product_namespace")]
     public async Task Names_outside_the_device_namespace_are_refused(string name)
     {
-        await Assert.ThrowsAsync<ArgumentException>(() => Provider().SetAddressAsync(name, "192.168.1.34", "192.168.1.33", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => Provider().SetAddressAsync(name, "192.168.1.34", ["192.168.1.33"], Token));
         await Assert.ThrowsAsync<ArgumentException>(() => Provider().PutChallengeAsync(name, new string('a', 43), Token));
         await Assert.ThrowsAsync<ArgumentException>(() => Provider().RemoveChallengeAsync(name, new string('a', 43), Token));
         Assert.Empty(api.Calls);

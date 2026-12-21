@@ -45,21 +45,22 @@ public sealed partial class SpaceshipDnsProvider(
     private readonly Uri endpoint = new("https://spaceship.dev/api/v1/dns/records/" + domain);
 
     /// <summary>
-    /// Adds the new A record, then deletes the one this service last published.
-    /// Spaceship has no exact-name query and its name order is not ordinal, so
-    /// the zone is never listed: the published address is the worker's own state.
+    /// Adds the new A record, then deletes each stale one. Spaceship has no
+    /// exact-name query and its name order is not ordinal, so the zone is never
+    /// listed: which addresses this service may have published is the worker's own state.
     /// </summary>
-    public async Task SetAddressAsync(string hostname, string address, string? previous, CancellationToken cancellationToken)
+    public async Task SetAddressAsync(string hostname, string address, IReadOnlyCollection<string> stale, CancellationToken cancellationToken)
     {
         var label = Label(hostname);
         address = LanAddress.Validate(address);
-        previous = string.IsNullOrEmpty(previous) ? null : LanAddress.Validate(previous);
+        var old = stale.Select(LanAddress.Validate).Where(previous => previous != address).Distinct().ToList();
 
         // Add before deleting, so a failed provider call keeps the old endpoint.
         await CallAsync(HttpMethod.Put, Put(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = address, ["ttl"] = 60 }), cancellationToken).ConfigureAwait(false);
-        if (previous is not null && previous != address)
+        foreach (var previous in old)
         {
-            // 404: a retry after the first attempt deleted it but lost its checkpoint.
+            // 404 means already deleted (an earlier attempt, or never published): the PUT
+            // just succeeded on this endpoint, so the domain and route exist.
             await CallAsync(HttpMethod.Delete, new JsonArray(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = previous }), cancellationToken, goneIsDone: true).ConfigureAwait(false);
         }
     }
