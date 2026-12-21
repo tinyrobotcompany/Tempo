@@ -12,9 +12,9 @@ param location string = 'westeurope'
 @description('Stable name generation. Change only for an intentional fresh rebuild, never on each deployment.')
 param generation string = '1'
 @description('Run ID of the promoted backend package build (design 6.3); empty deploys no package.')
-param backendBuildRunId string = '50654059353'
+param backendBuildRunId string = '50753207633'
 @description('SHA-256 of the SHA256SUMS of the promoted package, which pins both app zips.')
-param backendPackageSha256 string = '6feba554907666ac47693faf0459a5d739d82b6e9a56bb815a9d67b6c0904903'
+param backendPackageSha256 string = '3cc96784a5b10cfdd584d8677dc21fa2d110bf9d7d0795bfa222c377b9db221d'
 @allowed(['staging', 'production'])
 param acmeEnvironment string = 'staging'
 param dnsDomain string = 'tinyrobotcompany.io'
