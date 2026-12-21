@@ -85,6 +85,7 @@ public sealed class SpaceshipDnsProviderTests
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
     public async Task A_failed_delete_is_a_provider_error(HttpStatusCode status)
     {
         api.DeleteStatus = status;

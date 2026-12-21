@@ -8,7 +8,8 @@ namespace Tempo.Certificates.Infrastructure.Tests;
 /// identical existing record instead of adding a copy (docs.spaceship.dev: "Add
 /// custom DNS resource records or update TTL. Records are matched using
 /// case-insensitive comparison"), DELETE removes
-/// records matching every given field and answers 404 when none matched.
+/// records matching every given field and answers 204 even when none matched
+/// (checked against Spaceship on 2026-12-21).
 /// Records every call. The provider never lists the zone, so a GET fails the test.
 /// </summary>
 internal sealed class FakeSpaceship : HttpMessageHandler
@@ -68,13 +69,12 @@ internal sealed class FakeSpaceship : HttpMessageHandler
                     return new HttpResponseMessage(deleteStatus);
                 }
 
-                var removed = 0;
                 foreach (var old in JsonNode.Parse(body!)!.AsArray())
                 {
-                    removed += Records.RemoveAll(record => old!.AsObject().All(field => JsonNode.DeepEquals(record[field.Key], field.Value)));
+                    Records.RemoveAll(record => old!.AsObject().All(field => JsonNode.DeepEquals(record[field.Key], field.Value)));
                 }
 
-                return new HttpResponseMessage(removed > 0 ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             default:
                 Assert.Fail($"The provider must not call {request.Method} on the zone.");
                 return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);

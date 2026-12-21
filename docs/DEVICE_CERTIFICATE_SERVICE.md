@@ -23,8 +23,8 @@ requirements; passing host tests does not establish a deployed product.
    halfway through its actual lifetime. DNS jobs use a separate row from issuance
    jobs, so CA backoff does not block address changes. Phone traffic stays local.
    An address change records the new address, adds its A record in Spaceship,
-   then deletes every other address the worker may have published (a 404 counts
-   as already deleted), so an interrupted change is cleaned up by the next one.
+   then deletes every other address the worker may have published (Spaceship
+   answers 204 when a record is already gone), so an interrupted change is cleaned up by the next one.
    The zone is never listed: Spaceship has no exact-name query, and its name order
    is not plain character order. Records added to a device name by hand are not
    removed.

@@ -59,9 +59,9 @@ public sealed partial class SpaceshipDnsProvider(
         await CallAsync(HttpMethod.Put, Put(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = address, ["ttl"] = 60 }), cancellationToken).ConfigureAwait(false);
         foreach (var previous in old)
         {
-            // 404 means already deleted (an earlier attempt, or never published): the PUT
-            // just succeeded on this endpoint, so the domain and route exist.
-            await CallAsync(HttpMethod.Delete, new JsonArray(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = previous }), cancellationToken, goneIsDone: true).ConfigureAwait(false);
+            // Spaceship answers 204 for a record that is already gone (checked 2026-12-21),
+            // so an earlier attempt's delete, or a publish that never happened, is harmless.
+            await CallAsync(HttpMethod.Delete, new JsonArray(new JsonObject { ["type"] = "A", ["name"] = label, ["address"] = previous }), cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -93,7 +93,7 @@ public sealed partial class SpaceshipDnsProvider(
         return hostname[..^(domain.Length + 1)];
     }
 
-    private async Task CallAsync(HttpMethod method, JsonNode body, CancellationToken cancellationToken, bool goneIsDone = false)
+    private async Task CallAsync(HttpMethod method, JsonNode body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, endpoint);
         request.Headers.Add("X-API-Key", credentials.Key);
@@ -106,8 +106,7 @@ public sealed partial class SpaceshipDnsProvider(
             authenticationFailed();
         }
 
-        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NoContent)
-            && !(goneIsDone && response.StatusCode == HttpStatusCode.NotFound))
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NoContent))
         {
             throw new InvalidOperationException("dns_provider_error");
         }
