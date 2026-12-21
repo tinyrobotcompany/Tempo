@@ -18,6 +18,15 @@ test('no Python file exists outside the allowed folders', () => {
   assert.deepEqual(files.filter((file) => !ALLOWED.some((prefix) => file.startsWith(prefix))), []);
 });
 
+// Python manifests (the global rule): only the CAD model's and Espressif's esptool lock.
+const MANIFESTS = ['mechanical/cad/pyproject.toml', 'mechanical/cad/uv.lock', 'tests/esptool-requirements.txt'];
+test('no Python manifest exists outside the allowed ones', () => {
+  const files = execFileSync('git', ['ls-files', '*requirements*.txt', '*requirements*.in', '*pyproject.toml',
+    '*setup.py', '*setup.cfg', '*Pipfile', '*Pipfile.lock', '*uv.lock', '*poetry.lock'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n').filter(Boolean);
+  assert.deepEqual(files.filter((file) => !MANIFESTS.includes(file)), []);
+});
+
 test('the full suite runs no project Python', () => {
   const suite = readFileSync(path.join(ROOT, 'scripts/test-all.sh'), 'utf8');
   assert.doesNotMatch(suite, /\bpython3?\s/, 'scripts/test-all.sh must not run python or python3');

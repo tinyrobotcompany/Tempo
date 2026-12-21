@@ -88,8 +88,8 @@ Factory admission and CA-account bootstrap use separate privileged identities.
 Keep registry backups and never open private data-plane access for convenience.
 
 The bootstrap module in PR #26 models `bootstrapContactEmail`, `bootstrapTermsUrl`
-and secure `bootstrapDnsCredentials`, with a Container Apps secret reference for
-`SPACESHIP_CREDENTIALS`. Empty values do not accept CA terms or activate issuance.
+and secure `bootstrapDnsCredentials`; the DNS credential is stored in Key Vault
+by the CA bootstrap. Empty values do not accept CA terms or activate issuance.
 The normal delivery workflow does not currently provide an activation-input path:
 a reviewed secure bootstrap configuration/run is required before service activation.
 Do not compensate with ad-hoc secret overrides or plaintext CLI arguments.
@@ -157,9 +157,7 @@ burn eFuses during an ordinary update.
   | `housekeeping` | `nonce_cleanup_failed` or `nonce_cleanup_budget_reached`, 1 or more in 30 minutes | 2 | Clear the nonce backlog or restore cleanup |
   | `registry-backup` | `registry_backup_failed` 1 or more in 1 day, checked hourly (the backup runs daily) | 2 | Restore the backup identity's access or settings |
 
-  The current Python service emits the first five. `certificate_expiring_soon`,
-  `certificate_expiry_check_failed` and `ca_rate_limited` are for the
-  replacement backend. Until it emits them, those rules cannot fire. Devices
+  The .NET backend emits every event above. Devices
   renew halfway through the certificate lifetime, so an expiry alert means
   renewal has been failing for weeks. Budgets are not configured by this
   template.
@@ -232,10 +230,5 @@ existing DNS rows through API admission, worker processing and status, including
 certificate backoff and ETag conflicts. These tests model the Table contract;
 they do not replace live Azure private-network/RBAC acceptance.
 
-Production wheels are hash-locked for Linux amd64/Python 3.14. Test wheels are
-hash-locked for that target and macOS arm64; `lock_dependencies.py --test` preserves
-pinned versions and regenerates supported artifact hashes. Both install paths
-require hashes. Linux service tests and dependency auditing are required CI jobs;
-the macOS Intel firmware/UI job delegates service tests to that job. Local full
-validation still includes service tests on supported hosts. Never bypass hashing
-to install an unsupported platform artifact.
+The .NET backend's NuGet packages are locked (`packages.lock.json`, locked restore)
+and audited by `scripts/test-backend.sh`.
