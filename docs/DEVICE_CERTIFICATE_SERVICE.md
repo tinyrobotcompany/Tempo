@@ -165,8 +165,8 @@ burn eFuses during an ordinary update.
   template.
 - Host tests exercise signatures, replay, cross-device/name denial, malformed CSR,
   address policy, provider mutation scoping, worker recovery and API bounds.
-  Run `bash scripts/test-certificates.sh`. Infrastructure validation belongs to
-  PR #26; no local cloud deployment is part of this service test command.
+  They are the .NET backend tests: run `bash scripts/test-backend.sh`. The Python
+  service they replaced was deleted at cutover C6b.
 
 ## Source coverage and evidence
 

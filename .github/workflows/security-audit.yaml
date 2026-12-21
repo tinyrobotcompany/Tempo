@@ -78,17 +78,6 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/codeql-results/cpp.sarif
           category: /language:c-cpp
-      # After CodeQL, so the third-party packages installed into the checkout are never analysed.
-      # Runs the certificate-service tests (Linux wheels) and audits its locked packages.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !cancelled() }}
-        with:
-          python-version: '3.14'
-      - name: Certificate-service tests and audit of locked runtime and test packages
-        if: ${{ !cancelled() }}
-        run: |
-          bash scripts/test-certificates.sh
-          build-host/dependencies/certificate-service-python314/bin/pip-audit --no-deps --disable-pip -r services/certificates/requirements-test.txt
       # Dev-only npm packages (Azurite, the Table emulator for the backend store tests;
       # never deployed). High or critical fails. Azurite 3.37.0 carries moderate
       # advisories in its own dependencies with no fixed release (accepted by Simon).
