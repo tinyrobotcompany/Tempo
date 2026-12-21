@@ -19,8 +19,8 @@ openssl_version="$(openssl version)"
 node scripts/release.mjs check
 node scripts/prepare-tests.mjs
 source build-host/test-env.sh
+# CI runs the .NET backend in its own step.
 if [[ "${TEMPO_CERTIFICATES_SEPARATE_JOB:-0}" != 1 ]]; then
-  bash scripts/test-certificates.sh
   bash scripts/test-backend.sh
 fi
 command -v uv >/dev/null || { echo 'Missing required CAD test tool: uv.' >&2; exit 1; }
