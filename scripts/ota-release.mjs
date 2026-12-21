@@ -11,7 +11,7 @@ import { signatureBlock } from './secure-build.mjs';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TARGET = 'waveshare-p4-10.1-rev3-32mb';
 export const LAYOUT = 'ab-8mb-secure-v1'; // Must equal secure-build.mjs LAYOUT and station_update.h.
-export const ASSETS = ['tempo.bin', 'tempo-manifest.json', 'tempo-manifest.sig', 'SHA256SUMS', 'dependencies.lock', 'release.json', 'notes.md'];
+export const ASSETS = ['tempo.bin', 'tempo-manifest.json', 'tempo-manifest.sig', 'SHA256SUMS', 'dependencies.lock', 'release.json', 'notes.md', 'tempo-factory-flash.tar'];
 const BUMPS = ['patch', 'minor', 'major'];
 const VERSION = /project\(weather_station VERSION (\d+\.\d+\.\d+)\)/g;
 const NOTE = /^---\s*\n["']?tempo["']?: (patch|minor|major)\s*\n---\s*\n([\s\S]+)$/;

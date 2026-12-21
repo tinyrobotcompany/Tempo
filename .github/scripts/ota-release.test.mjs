@@ -44,9 +44,35 @@ test('workflow fails closed without runtime', (t) => {
   assert.equal(bash(copy, { cwd: root }).status, 0);
   assert.equal(readFileSync(path.join(root, 'build-host/release/dependencies.lock'), 'utf8'), 'fixture-lock');
   const upload = WORKFLOW.split('\n').find((line) => line.includes('gh release upload'));
-  for (const asset of ['tempo.bin', 'tempo-manifest.json', 'tempo-manifest.sig', 'SHA256SUMS', 'dependencies.lock', 'release.json', 'notes.md']) {
+  for (const asset of ['tempo.bin', 'tempo-manifest.json', 'tempo-manifest.sig', 'SHA256SUMS', 'dependencies.lock', 'release.json', 'notes.md', 'tempo-factory-flash.tar']) {
     assert.ok(upload.includes('build-host/release/' + asset), asset);
   }
+});
+
+// The factory runbook downloads the signed USB flash set from the release instead of
+// building and signing it on the Mac, so the Secure Boot key never leaves GitHub.
+const FACTORY_SET = ['bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin', 'weather_station.bin',
+  'flash_args', 'secure_boot_public_key.pem', 'SHA256SUMS', 'SHA256SUMS.sig', 'sdkconfig'];
+test('the release publishes the signed USB factory flash set with its sdkconfig', (t) => {
+  assert.ok(ota.ASSETS.includes('tempo-factory-flash.tar'));
+  const step = between(WORKFLOW, '- name: Stage the USB factory flash set', '- name: Sign and verify release manifest');
+  assert.ok(WORKFLOW.indexOf('- name: Secure Boot sign and verify application') < WORKFLOW.indexOf('- name: Stage the USB factory flash set'),
+    'staged only after the Secure Boot signature is verified');
+  assert.ok(!step.includes('secrets.'), 'staging needs no secret');
+  const run = step.split('run: |')[1].split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
+  const root = scratch(t);
+  mkdirSync(path.join(root, 'build-host/secure-release'), { recursive: true });
+  mkdirSync(path.join(root, 'build-host/release'), { recursive: true });
+  mkdirSync(path.join(root, 'firmware/build'), { recursive: true });
+  for (const name of FACTORY_SET.slice(0, -1)) writeFileSync(path.join(root, 'build-host/secure-release', name), name);
+  writeFileSync(path.join(root, 'build-host/secure-release/stray.txt'), 'not part of the set');
+  writeFileSync(path.join(root, 'firmware/build/sdkconfig'), 'CONFIG_IDF_TARGET="esp32p4"\n');
+  const staged = bash(run, { cwd: root });
+  assert.equal(staged.status, 0, staged.stderr);
+  const listed = bash('tar -tf build-host/release/tempo-factory-flash.tar', { cwd: root }).stdout.split('\n').filter(Boolean);
+  assert.deepEqual(listed.map((name) => name.replace(/^\.\//, '')).sort(), [...FACTORY_SET].sort());
+  rmSync(path.join(root, 'build-host/secure-release/SHA256SUMS.sig'));
+  assert.notEqual(bash(run, { cwd: root }).status, 0, 'a missing file fails the step');
 });
 
 test('draft assets reject missing, extra and stale content', (t) => {
@@ -364,7 +390,7 @@ test('first publish, retry and corruption fail closed (publication shell, GitHub
   git(work, 'push', '-q', 'origin', 'HEAD');
   const release = path.join(work, 'build-host/release');
   mkdirSync(release, { recursive: true });
-  const names = ['tempo.bin', 'tempo-manifest.json', 'tempo-manifest.sig', 'SHA256SUMS', 'dependencies.lock', 'release.json', 'notes.md'];
+  const names = ota.ASSETS;
   for (const name of names) writeFileSync(path.join(release, name), name);
   writeFileSync(path.join(bin, 'gh'), FAKE_GH);
   chmodSync(path.join(bin, 'gh'), 0o755);

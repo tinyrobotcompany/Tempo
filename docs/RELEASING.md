@@ -96,7 +96,9 @@ openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -ve
 shasum -a 256 -c SHA256SUMS
 ```
 
-`--build-dir` and `--output` change those folders. Flashing and eFuse steps belong to the factory runbook. `node scripts/secure-build.mjs check-config <sdkconfig>` checks any generated sdkconfig on its own.
+`--build-dir` and `--output` change those folders. Flashing and eFuse steps belong to the factory runbook.
+
+Every OTA release also publishes this signed set, with the build's `sdkconfig`, as `tempo-factory-flash.tar`, so the factory Mac downloads it instead of building it. The release workflow signs it with `SECURE_BOOT_SIGNING_KEY` and stages it only after the Secure Boot signature step has verified the images. `node scripts/secure-build.mjs check-config <sdkconfig>` checks any generated sdkconfig on its own.
 
 ## Initial activation
 
