@@ -15,7 +15,6 @@ public sealed class CloudIssuerTests
     public CloudIssuerTests()
     {
         vault.Values["acme-account-key"] = "key";
-        vault.Values["acme-staging-roots"] = "roots";
     }
 
     [Theory]
@@ -37,6 +36,19 @@ public sealed class CloudIssuerTests
         Assert.Equal(
             invalidated ? [] : [(LogLevel.Warning, "ca_rate_limited"), (LogLevel.Warning, "ca_rate_limited")],
             logger.Lines);
+    }
+
+    // No secret holds the staging roots: they are public and built in (first live run after C4, 2026-12-21).
+    [Fact]
+    public async Task Staging_trusts_the_built_in_staging_roots_without_reading_a_secret()
+    {
+        vault.Values["acme-account-uri-staging"] = Staging;
+        var factory = new RecordingAcmeFactory(ScriptedIssuer.Issuing());
+
+        await Issue(new CloudIssuer(new SecretCache(vault, clock), factory, "staging", dns, logger));
+
+        Assert.Equal([new AcmeAccount("staging", "key", Staging, LetsEncryptStagingRoots.Pem)], factory.Accounts);
+        Assert.Equal(["acme-account-key", "acme-account-uri-staging"], vault.Reads);
     }
 
     [Fact]
@@ -62,7 +74,7 @@ public sealed class CloudIssuerTests
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => Issue(new CloudIssuer(new SecretCache(vault, clock), factory, "production", dns, logger)));
 
-        Assert.Equal([new AcmeAccount("staging", "key", Staging, "roots")], factory.Accounts);
+        Assert.Equal([new AcmeAccount("staging", "key", Staging, LetsEncryptStagingRoots.Pem)], factory.Accounts);
     }
 
     [Theory]

@@ -147,7 +147,6 @@ public sealed class WorkerCycleTests : IDisposable
     {
         vault.Values["acme-account-key"] = "account key";
         vault.Values["acme-account-uri-staging"] = "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7";
-        vault.Values["acme-staging-roots"] = "staging roots";
         store.Update(device.Id, DeviceLane.Device, row =>
         {
             (row.State, row.Operation, row.Attempts, row.NextAttempt) = ("pending", "certificate", 0, Now);
@@ -159,7 +158,7 @@ public sealed class WorkerCycleTests : IDisposable
         Assert.Equal(["sweep", "count", "candidates"], store.Calls);
         Assert.Equal(("ready", "chain"), (store.Row(device.Id, DeviceLane.Device)!.State, store.Row(device.Id, DeviceLane.Device)!.Certificate));
         Assert.Equal(
-            [new AcmeAccount("staging", "account key", "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7", "staging roots")],
+            [new AcmeAccount("staging", "account key", "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7", LetsEncryptStagingRoots.Pem)],
             acmeFactory.Accounts);
     }
 
@@ -170,7 +169,6 @@ public sealed class WorkerCycleTests : IDisposable
     {
         vault.Values["acme-account-key"] = "account key";
         vault.Values["acme-account-uri-staging"] = "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7";
-        vault.Values["acme-staging-roots"] = "staging roots";
         store.Update(device.Id, DeviceLane.Device, row =>
         {
             (row.State, row.Operation, row.Attempts, row.NextAttempt) = ("pending", "certificate", 0, Now);

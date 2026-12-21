@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Microsoft.Extensions.Logging;
 
 namespace Tempo.Certificates.Application;
@@ -15,19 +16,37 @@ public static partial class CertificateEvents
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "nonce_cleanup_failed admission={Admission}")]
     public static partial void NonceCleanupFailed(ILogger logger, string admission);
 
-    /// <summary>Names the cause by exception type only, outermost first (for example
-    /// <c>TaskCanceledException&lt;-TimeoutException</c>): a message may hold private material.</summary>
+    /// <summary>Names the cause by exception type, outermost first (for example
+    /// <c>TaskCanceledException&lt;-TimeoutException</c>). A message is shown only when it is exactly
+    /// one of <see cref="KnownCodes"/> (<c>InvalidOperationException:dns_provider_error</c>): any other
+    /// message may hold private material.</summary>
     public static void JobFailed(ILogger logger, Exception exception) => JobFailedEvent(logger, TypeChain(exception));
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "device_job_failed error={Error}")]
     private static partial void JobFailedEvent(ILogger logger, string error);
+
+    /// <summary>The service's fixed failure codes; a test keeps every literal code in backend/src here.</summary>
+    public static readonly FrozenSet<string> KnownCodes = FrozenSet.ToFrozenSet(
+    [
+        "acme_account_mismatch", "acme_challenge_invalid", "acme_finalize_timeout", "acme_order_invalid",
+        "acme_staging_roots_invalid", "acme_staging_roots_missing", "acme_validation_timeout", "approval_invalid",
+        "backup_not_found", "certificate_chain_invalid", "certificate_key_mismatch", "certificate_lifetime",
+        "certificate_name_mismatch", "certificate_size", "device_already_registered", "device_configuration_mismatch",
+        "device_not_enrolled", "dns_address_not_converged", "dns_pagination_error", "dns_propagation_timeout",
+        "dns_provider_error", "dns_record_conflict", "dns_record_set_too_large", "dns_zone_changed_retry",
+        "duplicate_field", "inconsistent_registry_backup", "invalid_csr", "invalid_device_id", "invalid_fields", "invalid_json",
+        "invalid_lan_address", "invalid_nonce", "invalid_public_key", "invalid_request", "invalid_serial",
+        "invalid_signature", "invalid_time",
+        "not_a_registry_backup", "replayed_request", "request_too_large", "retry_later", "slow_down",
+        "stale_request", "terms_not_accepted", "unexpected_acme_identifier",
+    ], StringComparer.Ordinal);
 
     private static string TypeChain(Exception exception)
     {
         var names = new List<string>();
         for (Exception? current = exception; current is not null && names.Count < 4; current = current.InnerException)
         {
-            names.Add(current.GetType().Name);
+            names.Add(KnownCodes.Contains(current.Message) ? current.GetType().Name + ":" + current.Message : current.GetType().Name);
         }
 
         return string.Join("<-", names);

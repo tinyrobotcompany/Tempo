@@ -20,6 +20,7 @@ public sealed class SecretCacheTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => Get(cache, "spaceship-credentials"));
         Assert.Equal("new", await Get(cache, "spaceship-credentials"));
         await Assert.ThrowsAsync<ArgumentException>(() => Get(cache, "arbitrary-key"));
+        await Assert.ThrowsAsync<ArgumentException>(() => Get(cache, "acme-staging-roots"));
         Assert.Equal(3, vault.Reads.Count);
     }
 
@@ -40,7 +41,6 @@ public sealed class SecretCacheTests
     [Theory]
     [InlineData("spaceship-credentials")]
     [InlineData("acme-account-key")]
-    [InlineData("acme-staging-roots")]
     [InlineData("acme-account-uri-staging")]
     [InlineData("acme-account-uri-production")]
     [InlineData("acme-account-uri")]

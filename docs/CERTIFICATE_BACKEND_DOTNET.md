@@ -582,8 +582,10 @@ The issuance flow matches `issuer.py`:
   - SAN equals `[name]`;
   - `X509Chain` with `NoCheck` revocation (as today), `VerificationTime = now`,
     the serverAuth EKU, and the intermediates in `ExtraStore`;
-  - staging trust is a custom root from `acme-staging-roots`. Production uses
-    the platform store, the closest equivalent of `certifi`;
+  - staging trust is the four published Let's Encrypt staging roots, built in as
+    `LetsEncryptStagingRoots` (no secret: nothing ever wrote `acme-staging-roots`,
+    found on the first live run after C4). Production uses the platform store,
+    the closest equivalent of `certifi`;
   - at least 1 day of validity left;
   - `renew_after = max(now + 3600, start + (end − start) / 2)`.
 
@@ -615,7 +617,7 @@ The issuance flow matches `issuer.py`:
 
   Registry identity fields are never written to `DeviceState`.
 - `SecretCache` allowlist:
-  - `spaceship-credentials`, `acme-account-key`, `acme-staging-roots`;
+  - `spaceship-credentials`, `acme-account-key`;
   - `acme-account-uri-staging` and `acme-account-uri-production` (new, 3.4);
   - the legacy `acme-account-uri`, read-only fallback.
 

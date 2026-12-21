@@ -39,6 +39,10 @@ public sealed class JobProcessorTests : IDisposable
     [InlineData("value", "ArgumentException")]
     [InlineData("rejected", "RejectedRequestException")]
     [InlineData("http-timeout", "TaskCanceledException<-TimeoutException")]
+    [InlineData("known-code", "InvalidOperationException:dns_provider_error")]
+    [InlineData("foreign-code", "InvalidOperationException")]
+    [InlineData("ca-type", "AcmeProblemException")]
+    [InlineData("missing", "SecretNotFoundException")]
     [Trait("python", "test_service.py::test_failed_worker_retains_existing_certificate_and_schedules_retry")]
     public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure, string type)
     {
@@ -50,6 +54,12 @@ public sealed class JobProcessorTests : IDisposable
             // HttpClient and the Azure SDK report their own timeouts as cancellation
             // while the run itself is not cancelled (local review of C4, 2026-12-18).
             "http-timeout" => new TaskCanceledException("secret", new TimeoutException()),
+            // Only one of the service's known codes is shown; any other message, even one
+            // shaped like a code, may be data such as a token (local review).
+            "known-code" => new InvalidOperationException("dns_provider_error"),
+            "foreign-code" => new InvalidOperationException("tok_live_ab12cd"),
+            "ca-type" => new AcmeProblemException("acct_9f3a2b_c1"),
+            "missing" => new SecretNotFoundException("private_name"),
             _ => new RejectedRequestException("secret"),
         };
 
