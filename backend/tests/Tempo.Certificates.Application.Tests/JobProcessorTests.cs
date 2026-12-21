@@ -41,6 +41,7 @@ public sealed class JobProcessorTests : IDisposable
     [InlineData("http-timeout", "TaskCanceledException<-TimeoutException")]
     [InlineData("own-code", "RejectedRequestException:invalid_device_id")]
     [InlineData("foreign-code", "InvalidOperationException")]
+    [InlineData("ca-type", "AcmeProblemException")]
     [InlineData("missing", "SecretNotFoundException")]
     [Trait("python", "test_service.py::test_failed_worker_retains_existing_certificate_and_schedules_retry")]
     public async Task A_failed_attempt_keeps_the_existing_certificate_and_schedules_a_retry(string failure, string type)
@@ -57,6 +58,8 @@ public sealed class JobProcessorTests : IDisposable
             // other assembly (here the tests') may be data, such as a token (local review).
             "own-code" => null,
             "foreign-code" => new InvalidOperationException("tok_live_ab12cd"),
+            // The CA supplies a problem type, so it is data even when thrown by our code (local review).
+            "ca-type" => new AcmeProblemException("acct_9f3a2b_c1") { Source = "Tempo.Certificates.Infrastructure" },
             "missing" => new SecretNotFoundException("private_name"),
             _ => new RejectedRequestException("secret"),
         };

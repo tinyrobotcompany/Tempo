@@ -28,9 +28,11 @@ public static partial class CertificateEvents
     [GeneratedRegex("^[a-z0-9]+(?:_[a-z0-9]+)+\\z")]
     private static partial Regex Code();
 
-    // Source is the assembly of the method that threw, where our codes are literals.
+    // Source is the assembly of the method that threw, where our codes are literals. An ACME
+    // problem carries the CA's own type string, so it is data even when our code throws it.
     private static bool IsOwnCode(Exception exception) =>
-        exception.Source is "Tempo.Certificates.Domain" or "Tempo.Certificates.Application" or "Tempo.Certificates.Infrastructure"
+        exception is not AcmeProblemException
+        && exception.Source is "Tempo.Certificates.Domain" or "Tempo.Certificates.Application" or "Tempo.Certificates.Infrastructure"
         && exception.Message.Length <= 64
         && Code().IsMatch(exception.Message);
 
