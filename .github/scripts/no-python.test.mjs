@@ -2,7 +2,7 @@
 // keep project Python from coming back.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -26,16 +26,7 @@ test('the full suite runs no project Python', () => {
 
 // The Python certificate service was replaced by the .NET backend (cutover C6b) and deleted.
 test('the Python certificate service and everything that ran it are gone', () => {
-  // Files on disk, so the hook's snapshot (no .git) is checked too. Ignored caches
-  // (__pycache__, .pytest_cache) survive a pull in old checkouts and do not count.
-  const services = path.join(ROOT, 'services');
-  const left = existsSync(services)
-    ? readdirSync(services, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)))
-      .filter((file) => !/(^|\/)(__pycache__|\.pytest_cache)\//.test(file))
-    : [];
-  assert.deepEqual(left, [], 'services/ still holds files');
+  // The service's .py files are caught by the allowed-folders test above.
   assert.ok(!existsSync(path.join(ROOT, 'scripts/test-certificates.sh')), 'scripts/test-certificates.sh still exists');
   for (const file of ['.github/dependabot.yml', '.github/workflows/ci.yaml', '.github/workflows/security-audit.yaml', 'scripts/test-all.sh']) {
     assert.doesNotMatch(readFileSync(path.join(ROOT, file), 'utf8'), /services\/certificates|test-certificates|pip-audit|setup-python/, file);
